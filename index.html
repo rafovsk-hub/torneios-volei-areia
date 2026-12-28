@@ -411,7 +411,7 @@ async function criarTorneioDemo(){
     const hoje=new Date();const data=hoje.toISOString().slice(0,10);
     const torneio=await saveRow("torneios",{nome:"Torneio Demo — "+hoje.toLocaleDateString("pt-BR"),data,local:"Arena Demo",status:"em_andamento",descricao:"[DEMO] Torneio de simulação criado automaticamente para testar sorteios e chaveamentos. Pode apagar sem medo."},null,["nome","data","local","status"]);
     if(!torneio?.id)throw new Error("Não foi possível criar o torneio demo.");
-    const catPayload=Object.keys(DEMO_TIMES).map(nome=>({torneio_id:torneio.id,nome,vagas:16,valor:0,formato:"eliminatoria",sets_para_vencer:1,pontos_por_set:21,quadras:"Quadra 1, Quadra 2",grupos:2,classificados_por_grupo:2,instrucoes:"[DEMO] Inscrição de simulação."}));
+    const catPayload=Object.keys(DEMO_TIMES).map(nome=>({torneio_id:torneio.id,nome,vagas:16,valor:0,formato:"grupos",sets_para_vencer:1,pontos_por_set:21,quadras:"Quadra 1, Quadra 2",grupos:2,classificados_por_grupo:2,instrucoes:"[DEMO] Inscrição de simulação."}));
     let r=await sb.from("categorias").insert(catPayload).select();
     if(r.error&&/column|schema/i.test(r.error.message||""))r=await sb.from("categorias").insert(catPayload.map(({torneio_id,nome,vagas,valor,formato})=>({torneio_id,nome,vagas,valor,formato}))).select();
     if(r.error)throw r.error;
@@ -419,11 +419,11 @@ async function criarTorneioDemo(){
     const times=[];
     cats.forEach(cat=>{
       (DEMO_TIMES[cat.nome]||[]).forEach(([j1,j2],i)=>{
-        times.push({categoria_id:cat.id,nome:j1+" / "+j2,jogador1:j1,jogador2:j2,responsavel:j1,cidade:DEMO_CIDADES[i%DEMO_CIDADES.length],status:"confirmado",pago:true,checkin:true,seed:i+1,cabeca_de_chave:i<2,inclusao_manual:true,observacoes:"[DEMO] Time de simulação."});
+        times.push({categoria_id:cat.id,nome:j1+" / "+j2,jogador1:j1,jogador2:j2,responsavel:j1,cidade:DEMO_CIDADES[i%DEMO_CIDADES.length],status:"confirmado",pago:true,checkin:true,seed:null,cabeca_de_chave:false,inclusao_manual:true,observacoes:"[DEMO] Time de simulação."});
       });
     });
     let tr=await sb.from("times").insert(times).select();
-    if(tr.error&&/column|schema/i.test(tr.error.message||""))tr=await sb.from("times").insert(times.map(({categoria_id,nome,jogador1,jogador2,status,pago,checkin,seed})=>({categoria_id,nome,jogador1,jogador2,status,pago,checkin,seed}))).select();
+    if(tr.error&&/column|schema/i.test(tr.error.message||""))tr=await sb.from("times").insert(times.map(({categoria_id,nome,jogador1,jogador2,status,pago,checkin})=>({categoria_id,nome,jogador1,jogador2,status,pago,checkin}))).select();
     if(tr.error)throw tr.error;
     toast("Torneio Demo criado ✔ 4 categorias e "+times.length+" times. Vá em Sorteio para simular!");
     fTorneio=torneio.id;await refresh();
@@ -495,7 +495,7 @@ function torneioModal(t){
     if(!payload.nome)throw new Error("Informe o nome do torneio.");
     const saved=await saveRow("torneios",payload,t?.id,["nome","data","local","status"]);
     if(!t&&saved?.id){
-      const cats=["Masculino","Feminino","Misto","Master"].map(nome=>({torneio_id:saved.id,nome,vagas:16,valor:0,formato:"eliminatoria"}));
+      const cats=["Masculino","Feminino","Misto","Master"].map(nome=>({torneio_id:saved.id,nome,vagas:16,valor:0,formato:"grupos",grupos:0,classificados_por_grupo:2}));
       const {error}=await sb.from("categorias").insert(cats);
       if(error)toast("Torneio criado, mas as categorias automáticas falharam: "+error.message,true);
       else toast("Torneio criado com Masculino, Feminino, Misto e Master ✔");
@@ -524,12 +524,12 @@ function categoriaModal(c){
     ${selFld("Torneio *","torneio_id",c?.torneio_id||D.torneios[0]?.id,D.torneios.map(t=>[t.id,t.nome]))}
     ${fld("Nome *","nome",c?.nome)}
     ${fld("Vagas","vagas",c?.vagas??16,"number")}${fld("Valor da inscrição (R$)","valor",c?.valor??0,"number")}
-    ${selFld("Formato","formato",c?.formato||"eliminatoria",Object.entries(FORMATO))}
+    ${selFld("Formato","formato",c?.formato||"grupos",Object.entries(FORMATO))}
     ${fld("Prazo de inscrição","prazo_inscricao",c?.prazo_inscricao?c.prazo_inscricao.slice(0,16):"","datetime-local")}
     ${fld("Sets para vencer","sets_para_vencer",c?.sets_para_vencer??1,"number")}
     ${fld("Pontos por set","pontos_por_set",c?.pontos_por_set??21,"number")}
     ${fld("Quadras (separadas por vírgula)","quadras",c?.quadras||"Quadra 1")}
-    ${fld("Nº de grupos (formato grupos)","grupos",c?.grupos??0,"number")}
+    ${fld("Nº de grupos (0 = automático, grupos de 4)","grupos",c?.grupos??0,"number")}
     ${fld("Classificados por grupo","classificados_por_grupo",c?.classificados_por_grupo??2,"number")}
     ${fld("Chave Pix","chave_pix",c?.chave_pix)}
     <div class="full"><label>Instruções de pagamento</label><textarea name="instrucoes" rows="2">${esc(c?.instrucoes||"")}</textarea></div>
@@ -631,7 +631,7 @@ function ordenarTimes(times){
   for(let i=semSeed.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[semSeed[i],semSeed[j]]=[semSeed[j],semSeed[i]]}
   return[...cab,...comSeed,...semSeed];
 }
-function bracketEliminatoria(cat,times,fasePrefixo){
+function bracketEliminatoria(cat,times,fasePrefixo,rodadaBase){
   const n=times.length;let size=2;while(size<n)size*=2;
   const slots=new Array(size).fill(null);
   seedOrder(size).forEach((seed,pos)=>{if(seed<=n)slots[pos]=times[seed-1].id});
@@ -642,7 +642,7 @@ function bracketEliminatoria(cat,times,fasePrefixo){
   const avancam=new Array(size/2).fill(null);
   for(let i=0;i<size/2;i++){
     const a=slots[2*i],b=slots[2*i+1];
-    if(a&&b)partidas.push({categoria_id:cat.id,fase:(fasePrefixo||"")+faseNome(size/2),rodada:1,ordem:i+1,grupo:null,time1_id:a,time2_id:b,quadra:nextQuadra(),status:"aguardando"});
+    if(a&&b)partidas.push({categoria_id:cat.id,fase:(fasePrefixo||"")+faseNome(size/2),rodada:(rodadaBase||0)+1,ordem:i+1,grupo:null,time1_id:a,time2_id:b,quadra:nextQuadra(),status:"aguardando"});
     else avancam[i]=a||b;
   }
   for(let r=2;r<=rounds;r++){
@@ -650,10 +650,10 @@ function bracketEliminatoria(cat,times,fasePrefixo){
     for(let i=0;i<matches;i++){
       let t1=null,t2=null;
       if(r===2){t1=avancam[2*i]||null;t2=avancam[2*i+1]||null}
-      partidas.push({categoria_id:cat.id,fase:(fasePrefixo||"")+faseNome(matches),rodada:r,ordem:i+1,grupo:null,time1_id:t1,time2_id:t2,quadra:nextQuadra(),status:"aguardando"});
+      partidas.push({categoria_id:cat.id,fase:(fasePrefixo||"")+faseNome(matches),rodada:(rodadaBase||0)+r,ordem:i+1,grupo:null,time1_id:t1,time2_id:t2,quadra:nextQuadra(),status:"aguardando"});
     }
   }
-  if(rounds===1&&partidas.length===0)partidas.push({categoria_id:cat.id,fase:(fasePrefixo||"")+"Final",rodada:1,ordem:1,grupo:null,time1_id:times[0].id,time2_id:times[1].id,quadra:nextQuadra(),status:"aguardando"});
+  if(rounds===1&&partidas.length===0)partidas.push({categoria_id:cat.id,fase:(fasePrefixo||"")+"Final",rodada:(rodadaBase||0)+1,ordem:1,grupo:null,time1_id:times[0].id,time2_id:times[1].id,quadra:nextQuadra(),status:"aguardando"});
   return partidas;
 }
 function roundRobin(ids){
@@ -667,31 +667,28 @@ function roundRobin(ids){
   }
   return rodadas;
 }
-function gerarSorteio(cat,timesBrutos){
+function gerarSorteio(cat,timesBrutos,formatoOverride){
+  const formato=formatoOverride||cat.formato||"grupos";
   const times=ordenarTimes(timesBrutos);
   if(times.length<2)throw new Error("Precisa de pelo menos 2 times confirmados para sortear.");
   const quadras=(cat.quadras||"Quadra 1").split(",").map(s=>s.trim()).filter(Boolean);
   let q=0;const nextQuadra=()=>quadras.length?quadras[q++%quadras.length]:null;
-  if(cat.formato==="todos_contra_todos"){
+  if(formato==="todos_contra_todos"){
     const out=[];let ordem=1;
     roundRobin(times.map(t=>t.id)).forEach((jogos,r)=>jogos.forEach(([a,b])=>out.push({categoria_id:cat.id,fase:"Todos contra todos",rodada:r+1,ordem:ordem++,grupo:null,time1_id:a,time2_id:b,quadra:nextQuadra(),status:"aguardando"})));
     return out;
   }
-  if(cat.formato==="grupos"){
-    const nGrupos=cat.grupos>0?cat.grupos:Math.max(1,Math.ceil(times.length/4));
+  if(formato==="grupos"){
+    const nGrupos=Math.max(1,Math.ceil(times.length/4)); // grupos de 4: 8 times=2 grupos, 16=4 grupos
     const grupos=Array.from({length:nGrupos},()=>[]);
     times.forEach((t,i)=>{const rodada=Math.floor(i/nGrupos);const idx=rodada%2?nGrupos-1-(i%nGrupos):i%nGrupos;grupos[idx].push(t.id)});
     const out=[];let ordem=1;
     grupos.forEach((ids,gi)=>{
       roundRobin(ids).forEach((jogos,r)=>jogos.forEach(([a,b])=>out.push({categoria_id:cat.id,fase:"Fase de grupos",rodada:r+1,ordem:ordem++,grupo:"Grupo "+String.fromCharCode(65+gi),time1_id:a,time2_id:b,quadra:nextQuadra(),status:"aguardando"})));
     });
-    const baseRodada=Math.max(...out.map(p=>p.rodada),1);
-    out.push({categoria_id:cat.id,fase:"Semifinal",rodada:baseRodada+1,ordem:1,grupo:null,time1_id:null,time2_id:null,quadra:nextQuadra(),status:"aguardando"});
-    out.push({categoria_id:cat.id,fase:"Semifinal",rodada:baseRodada+1,ordem:2,grupo:null,time1_id:null,time2_id:null,quadra:nextQuadra(),status:"aguardando"});
-    out.push({categoria_id:cat.id,fase:"Final",rodada:baseRodada+2,ordem:1,grupo:null,time1_id:null,time2_id:null,quadra:nextQuadra(),status:"aguardando"});
-    return out;
+    return out; // só fase de grupos; eliminatórias nascem dos classificados (botão no Chaveamento)
   }
-  if(cat.formato==="dupla"){
+  if(formato==="dupla"){
     const vencedores=bracketEliminatoria(cat,times,"Vencedores · ");
     const maxRodada=Math.max(...vencedores.map(p=>p.rodada));
     const perdedores=[];
@@ -702,6 +699,80 @@ function gerarSorteio(cat,timesBrutos){
   }
   return bracketEliminatoria(cat,times,"");
 }
+
+/* Sequência das fases: grupos primeiro, depois eliminatórias */
+function faseOrdem(p){
+  const f=(p.fase||"").toLowerCase();
+  if(f.includes("grupos"))return 0;
+  if(f.includes("todos contra todos"))return 0;
+  if(f.includes("oitavas"))return 1;
+  if(f.includes("quartas"))return 2;
+  if(f.includes("semifinal"))return 3;
+  if(f.includes("perdedores"))return 4;
+  if(f.includes("grande final"))return 6;
+  if(f.includes("final"))return 5;
+  return 1;
+}
+const cmpPartidas=(a,b)=>faseOrdem(a)-faseOrdem(b)||String(a.grupo||"").localeCompare(String(b.grupo||""))||a.rodada-b.rodada||a.ordem-b.ordem;
+function fasesOrdenadas(partidas){
+  return [...new Set(partidas.map(p=>p.fase+(p.grupo?" · "+p.grupo:"")))]
+    .sort((x,y)=>{const px=partidas.find(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===x),py=partidas.find(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===y);
+      return faseOrdem(px)-faseOrdem(py)||String(px.grupo||"").localeCompare(String(py.grupo||""))||px.rodada-py.rodada});
+}
+function classificacaoGrupo(catId,grupo,partidasCat){
+  const jogos=(partidasCat||D.partidas).filter(p=>p.categoria_id===catId&&/grupos/i.test(p.fase||"")&&p.grupo===grupo);
+  const ids=[...new Set(jogos.flatMap(p=>[p.time1_id,p.time2_id]).filter(Boolean))];
+  const stats={};ids.forEach(id=>stats[id]={id,time:D.times.find(t=>t.id===id)||{id,nome:timeNome(id)},j:0,v:0,d:0,sf:0,sc:0,pf:0,pc:0});
+  jogos.filter(p=>p.status==="finalizada"&&p.time1_id&&p.time2_id).forEach(p=>{
+    const a=stats[p.time1_id],b=stats[p.time2_id];if(!a||!b)return;
+    a.j++;b.j++;a.sf+=p.sets_time1||0;a.sc+=p.sets_time2||0;b.sf+=p.sets_time2||0;b.sc+=p.sets_time1||0;
+    (p.historico_sets||[]).forEach(h=>{if(!h.wo){a.pf+=h.t1||0;a.pc+=h.t2||0;b.pf+=h.t2||0;b.pc+=h.t1||0}});
+    if(p.vencedor_id===p.time1_id){a.v++;b.d++}else if(p.vencedor_id===p.time2_id){b.v++;a.d++}
+  });
+  return Object.values(stats).sort((x,y)=>y.v-x.v||(y.sf-y.sc)-(x.sf-x.sc)||(y.pf-y.pc)-(x.pf-x.pc)||x.time.nome.localeCompare(y.time.nome));
+}
+function montarEliminatorias(cat,partidasCat){
+  const gruposJogos=partidasCat.filter(p=>/grupos/i.test(p.fase||""));
+  const grupos=[...new Set(gruposJogos.map(p=>p.grupo).filter(Boolean))].sort();
+  if(!grupos.length)throw new Error("Ainda não há fase de grupos nesta categoria. Faça o sorteio primeiro.");
+  const porGrupo=cat.classificados_por_grupo||2;
+  const tabelas=grupos.map(g=>classificacaoGrupo(cat.id,g,partidasCat));
+  // cruzamento: 1º de um grupo x 2º do grupo vizinho (1A x 2B, 1B x 2A, 1C x 2D...)
+  const pares=[];
+  if(porGrupo===2&&grupos.length>=2){
+    for(let i=0;i<grupos.length;i++){
+      const vizinho=i%2===0?(i+1<grupos.length?i+1:i-1):i-1;
+      const a=tabelas[i][0],b=tabelas[vizinho][1];
+      if(a&&b)pares.push([a.id,b.id]);
+    }
+  }
+  let ordenados;
+  const total=pares.length*2;
+  if(pares.length&&Number.isInteger(Math.log2(total))){
+    ordenados=new Array(total);
+    const order=seedOrder(total);
+    pares.forEach((par,k)=>{ordenados[order[2*k]-1]={id:par[0]};ordenados[order[2*k+1]-1]={id:par[1]}});
+  }else{
+    ordenados=tabelas.flatMap(t=>t.slice(0,porGrupo)).map(x=>({id:x.id}));
+  }
+  if(ordenados.length<2)throw new Error("Classificados insuficientes para gerar as eliminatórias.");
+  const baseRodada=Math.max(...gruposJogos.map(p=>p.rodada),0);
+  return bracketEliminatoria(cat,ordenados,"",baseRodada);
+}
+async function gerarEliminatorias(catId){
+  const cat=catById(catId);if(!cat)return;
+  const partidasCat=D.partidas.filter(p=>p.categoria_id===catId);
+  const gruposJogos=partidasCat.filter(p=>/grupos/i.test(p.fase||""));
+  const pendentes=gruposJogos.filter(p=>p.status!=="finalizada").length;
+  if(pendentes&&!confirm("Ainda faltam "+pendentes+" jogo(s) da fase de grupos. Gerar as eliminatórias mesmo assim, com a classificação atual?"))return;
+  try{
+    const novas=montarEliminatorias(cat,partidasCat);
+    let ins=await sb.from("partidas").insert(novas);
+    if(ins.error&&/column|schema/i.test(ins.error.message||""))ins=await sb.from("partidas").insert(novas.map(({grupo,...rest})=>rest));
+    if(ins.error)throw ins.error;
+    toast("Eliminatórias geradas dos classificados ✔");await refresh();
+  }catch(e){toast(e.message||e,true)}
+}
 function vSorteio(m){
   if(!selCatSorteio&&D.categorias.length)selCatSorteio=D.categorias[0].id;
   const cat=catById(selCatSorteio);
@@ -711,9 +782,9 @@ function vSorteio(m){
   ${!D.categorias.length?`<div class="empty"><b>Sem categorias</b>Crie um torneio primeiro.</div>`:`
   <div class="filters"><select id="selCatS">${D.categorias.map(c=>`<option value="${c.id}" ${selCatSorteio===c.id?"selected":""}>${esc(c.nome)} — ${esc(torById(c.torneio_id)?.nome||"")} (${esc(FORMATO[c.formato]||c.formato)})</option>`).join("")}</select></div>
   <div class="card" style="margin-bottom:16px">
-    <p class="mut"><b style="color:var(--navy)">${confirmados.length} time(s) confirmado(s)</b> entram no sorteio. Cabeças de chave ocupam os primeiros seeds; quem tem seed definido mantém a ordem; o restante é embaralhado.
-    ${cat.formato==="grupos"?"<br>Formato grupos: distribuição em serpentina, todos contra todos dentro do grupo e semifinais/final como vagas a preencher pela classificação.":""}
-    ${cat.formato==="dupla"?"<br>Dupla eliminatória (básica): chave dos vencedores automática; chave dos perdedores e grande final são vagas para preencher conforme os resultados.":""}
+    <div class="row" style="margin-bottom:10px"><label class="mut"><b>Formato do sorteio</b></label>
+    <select id="selFormatoS" style="max-width:280px">${Object.entries(FORMATO).map(([v,l])=>`<option value="${v}" ${v==="grupos"?"selected":""}>${l}</option>`).join("")}</select></div>
+    <p class="mut"><b style="color:var(--navy)">${confirmados.length} time(s) confirmado(s)</b> entram no sorteio. O padrão é <b>grupos + eliminatória</b>: primeiro sorteia e forma os grupos (grupos de 4, todos contra todos no grupo); os classificados de cada grupo formam as eliminatórias depois, pelo botão no Chaveamento. Cabeça de chave só existe se você marcar em Inscrições — ninguém vem marcado automaticamente.
     ${existentes?`<br>⚠ Já existem ${existentes} partida(s) nesta categoria — confirmar um novo sorteio apaga as partidas atuais dela.`:""}</p>
     <div class="row" style="margin-top:12px"><button class="btn" id="btnSortear" ${confirmados.length<2?"disabled":""}>🎲 Sortear (prévia)</button>
     ${confirmados.length<2?'<span class="mut">Confirme pelo menos 2 times em Inscrições.</span>':""}</div>
@@ -722,14 +793,17 @@ function vSorteio(m){
   <div id="previewArea"></div>`}`;
   const sel=$("#selCatS");if(sel)sel.onchange=e=>{selCatSorteio=e.target.value;preview=null;render()};
   const btn=$("#btnSortear");
-  if(btn)btn.onclick=()=>{try{preview={catId:cat.id,partidas:gerarSorteio(cat,confirmados)};renderPreview()}catch(e){toast(e.message,true)}};
+  if(btn)btn.onclick=()=>{try{preview={catId:cat.id,partidas:gerarSorteio(cat,confirmados,$("#selFormatoS")?.value||"grupos")};renderPreview()}catch(e){toast(e.message,true)}};
   if(preview&&preview.catId===selCatSorteio)renderPreview();
 }
 function renderPreview(){
   const area=$("#previewArea");if(!area||!preview)return;
-  const fases=[...new Set(preview.partidas.map(p=>p.fase+(p.grupo?" · "+p.grupo:"")))];
-  area.innerHTML=`<div class="banner" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a5f">👀 <b>Prévia do sorteio</b> — nada foi salvo ainda. Confira e confirme, ou descarte e sorteie de novo.</div>
-  ${fases.map(f=>`<h3 class="faseTitle">${esc(f)}</h3>`+preview.partidas.filter(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===f).map(p=>matchHTML({...p,id:"prev"},false)).join("")).join("")}
+  const fases=fasesOrdenadas(preview.partidas);
+  const gruposPrev=[...new Set(preview.partidas.map(p=>p.grupo).filter(Boolean))].sort();
+  const compGrupos=gruposPrev.map(g=>{const ids=[...new Set(preview.partidas.filter(p=>p.grupo===g).flatMap(p=>[p.time1_id,p.time2_id]).filter(Boolean))];
+    return `<div class="card" style="margin-bottom:10px"><h3>${esc(g)}</h3><p class="mut" style="margin-top:6px">${ids.map(id=>esc(timeNome(id))).join(" · ")}</p></div>`}).join("");
+  area.innerHTML=`<div class="banner" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a5f">👀 <b>Prévia do sorteio</b> — nada foi salvo ainda. Confira e confirme, ou descarte e sorteie de novo.</div>${compGrupos}
+  ${fases.map(f=>`<h3 class="faseTitle">${esc(f)}</h3>`+preview.partidas.filter(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===f).sort(cmpPartidas).map(p=>matchHTML({...p,id:"prev"},false)).join("")).join("")}
   <div class="row" style="margin-top:16px"><button class="btn ok" id="btnConfirmarSorteio">✔ Confirmar sorteio</button>
   <button class="btn ghost" id="btnDescartar">Descartar prévia</button></div>`;
   $("#btnDescartar").onclick=()=>{preview=null;render()};
@@ -751,18 +825,33 @@ function renderPreview(){
 /* ---------- CHAVEAMENTO + PLACAR ---------- */
 function vChaveamento(m){
   if(!selCatChave&&D.categorias.length)selCatChave=D.categorias[0].id;
-  const partidas=D.partidas.filter(p=>p.categoria_id===selCatChave).sort((a,b)=>a.rodada-b.rodada||a.ordem-b.ordem);
+  const partidas=D.partidas.filter(p=>p.categoria_id===selCatChave).sort(cmpPartidas);
   const fila=partidas.filter(p=>p.status!=="finalizada"&&p.time1_id&&p.time2_id)
     .sort((a,b)=>(a.status==="ao_vivo"?0:1)-(b.status==="ao_vivo"?0:1)||a.rodada-b.rodada||a.ordem-b.ordem);
-  const fases=[...new Set(partidas.map(p=>p.fase+(p.grupo?" · "+p.grupo:"")))];
+  const fases=fasesOrdenadas(partidas);
+  const catChave=catById(selCatChave);
+  const gruposJogos=partidas.filter(p=>/grupos/i.test(p.fase||""));
+  const temElim=partidas.some(p=>!/grupos|todos contra todos/i.test(p.fase||""));
+  const gruposNomes=[...new Set(gruposJogos.map(p=>p.grupo).filter(Boolean))].sort();
+  const gruposFim=gruposJogos.length&&gruposJogos.every(p=>p.status==="finalizada");
+  const porGrupo=catChave?.classificados_por_grupo||2;
+  const standingsHTML=gruposNomes.length?`<h3 class="faseTitle">Classificação dos grupos</h3><div class="grid g2" style="margin-bottom:8px">${gruposNomes.map(g=>{
+    const tab=classificacaoGrupo(selCatChave,g,partidas);
+    return `<div class="card"><h3>${esc(g)}</h3><div class="tableWrap" style="margin-top:8px"><table><thead><tr><th>#</th><th>Time</th><th>V</th><th>Saldo sets</th><th>Saldo pts</th></tr></thead><tbody>
+    ${tab.map((x,i)=>`<tr style="${i<porGrupo?"background:#fff7ed;font-weight:700":""}"><td>${i+1}º</td><td>${esc(x.time.nome)}${i<porGrupo?' <span class="pill orange">Classifica</span>':""}</td><td>${x.v}</td><td>${x.sf-x.sc>=0?"+":""}${x.sf-x.sc}</td><td>${x.pf-x.pc>=0?"+":""}${x.pf-x.pc}</td></tr>`).join("")}
+    </tbody></table></div></div>`}).join("")}</div>
+  ${gruposJogos.length&&!temElim?`<div class="card" style="margin-bottom:16px;border:2px dashed var(--orange)"><p class="mut">${gruposFim?"Fase de grupos encerrada ✔ Os "+porGrupo+" primeiros de cada grupo formam as eliminatórias (1º de um grupo × 2º do grupo vizinho).":"As eliminatórias nascem da classificação dos grupos. Termine os jogos dos grupos — ou gere agora com a classificação atual."}</p>
+  <div class="row" style="margin-top:12px"><button class="btn" id="btnGerarElim">🏆 Gerar eliminatórias dos classificados</button></div></div>`:""}`:"";
   m.innerHTML=`<div class="pageHead"><h2>Chaveamento</h2></div>
   ${!D.categorias.length?`<div class="empty"><b>Sem categorias</b>Crie um torneio primeiro.</div>`:`
   <div class="filters"><select id="selCatC">${D.categorias.map(c=>`<option value="${c.id}" ${selCatChave===c.id?"selected":""}>${esc(c.nome)} — ${esc(torById(c.torneio_id)?.nome||"")}</option>`).join("")}</select></div>
   ${!partidas.length?`<div class="empty"><b>Nenhuma partida nesta categoria</b>Vá em Sorteio, confira a prévia e confirme para gerar o chaveamento.</div>`:`
   <h3 class="faseTitle">Fila de quadras</h3>
   ${fila.length?fila.slice(0,8).map(p=>matchHTML(p,true)).join(""):`<div class="empty"><b>Fila vazia</b>Todas as partidas com times definidos já terminaram.</div>`}
-  ${fases.map(f=>`<h3 class="faseTitle">${esc(f)}</h3>`+partidas.filter(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===f).map(p=>matchHTML(p,true)).join("")).join("")}`}`}`;
+  ${standingsHTML}
+  ${fases.map(f=>`<h3 class="faseTitle">${esc(f)}</h3>`+partidas.filter(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===f).sort(cmpPartidas).map(p=>matchHTML(p,true)).join("")).join("")}`}`}`;
   const sel=$("#selCatC");if(sel)sel.onchange=e=>{selCatChave=e.target.value;render()};
+  const ge=$("#btnGerarElim");if(ge)ge.onclick=()=>gerarEliminatorias(selCatChave);
   bindMatchButtons(m);
 }
 async function chamarQuadra(id){

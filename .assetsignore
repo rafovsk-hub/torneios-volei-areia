@@ -1,4 +1,5 @@
-supabase-schema.sql
-README.md
-.assetsignore
+node_modules
 .github
+.wrangler
+*.sql
+README.md

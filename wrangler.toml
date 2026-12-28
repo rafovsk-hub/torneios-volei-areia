@@ -1,0 +1,7 @@
+name = "torneios-volei-areia"
+workers_dev = true
+compatibility_date = "2026-12-28"
+
+[assets]
+directory = "."
+not_found_handling = "single-page-application"

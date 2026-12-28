@@ -1,0 +1,372 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Torneios de Vôlei de Areia</title><meta name="theme-color" content="#0e2a47">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon.svg">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f6f9;color:#12263a}
+:root{--navy:#0e2a47;--navy2:#163a5f;--orange:#ff6a00;--orange2:#ff8a2a;--line:#dde5ee;--mut:#64798e;--ok:#0a8a4d;--bad:#c62828;--gold:#c99300}
+header{background:linear-gradient(120deg,var(--navy),var(--navy2) 60%,#1d4e79);color:#fff;padding:18px 16px 14px;position:relative;overflow:hidden}
+header:after{content:"";position:absolute;right:-40px;top:-40px;width:170px;height:170px;border:26px solid rgba(255,106,0,.25);border-radius:50%}
+h1{margin:0;font-size:clamp(22px,5vw,36px);letter-spacing:-.5px}h1 b{color:var(--orange2)}
+.sub{opacity:.85;font-size:13px;margin-top:4px}.wrap{max-width:1080px;margin:0 auto;padding:14px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+button,.btn{background:var(--orange);color:#fff;border:0;padding:9px 14px;border-radius:7px;font-weight:700;cursor:pointer;font-size:14px}
+button.sec{background:#fff;color:var(--navy);border:1px solid var(--line)}button.navy{background:var(--navy)}button.sm{padding:5px 9px;font-size:12px}
+button:disabled{opacity:.5}.card{background:#fff;border:1px solid var(--line);border-radius:9px;padding:14px;margin:12px 0;box-shadow:0 2px 10px rgba(14,42,71,.05)}
+.chip{padding:7px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);cursor:pointer;font-weight:600;font-size:13px}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+select,input,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:7px;font-size:14px;background:#fff}
+label{font-size:12px;font-weight:700;color:var(--mut);display:block;margin:8px 0 4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.match{border:1px solid var(--line);border-left:4px solid var(--orange);border-radius:8px;padding:10px;background:#fff}
+.match.live{border-left-color:var(--ok);background:#f2fbf6}.match.done{opacity:.85}
+.team{display:flex;justify-content:space-between;gap:8px;padding:5px 0;font-weight:600}.team.win{color:var(--ok)}
+.score{font-variant-numeric:tabular-nums;font-weight:800}.mut{color:var(--mut);font-size:12px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#eef3f8;font-size:11px;font-weight:700}
+.badge.live{background:#dff5e8;color:var(--ok)}.badge.gold{background:#fff3cf;color:var(--gold)}
+h2{font-size:19px;margin:18px 0 8px}h3{margin:6px 0;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row>.fix{flex:0 0 auto}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.modal{position:fixed;inset:0;background:rgba(10,25,42,.62);display:none;align-items:flex-start;justify-content:center;z-index:50;overflow:auto;padding:16px}
+.modal.open{display:flex}.sheet{background:#fff;border-radius:10px;max-width:560px;width:100%;padding:18px;margin:auto}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{background:#fff;color:var(--navy);border:1px solid var(--line)}.tabs button.on{background:var(--orange);color:#fff;border-color:var(--orange)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:11px 16px;border-radius:8px;display:none;z-index:99;max-width:92vw;text-align:center}
+.champ{background:linear-gradient(120deg,#fff7dd,#ffe9b8);border:1px solid #ecd27a;text-align:center}
+.empty{text-align:center;color:var(--mut);padding:26px 10px}
+@media(max-width:560px){.wrap{padding:10px}button{padding:9px 11px}}
+</style></head><body>
+<header><div style="max-width:1080px;margin:auto;position:relative;z-index:1">
+<h1>Torneios de <b>Vôlei de Areia</b></h1><div class="sub">Chaveamento • placar ao vivo • fila de quadras • campeão</div>
+<div class="bar"><button class="sec fix" id="btnInstall" style="display:none">Instalar aplicativo</button>
+<span style="flex:1"></span><button class="sec fix" id="btnPanel">Painel do organizador</button></div>
+</div></header>
+<main class="wrap" id="app"><div class="empty">Carregando…</div></main>
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+const SB_URL="https://yeoatmmphntltecdaesv.supabase.co";
+const SB_KEY="sb_publishable_P3ZG9Z37kdIumY2pxsz6aw_gVXKfvba";
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let S={user:null,torneios:[],categorias:[],times:[],partidas:[],torneioId:null,categoriaId:null,view:"public",tab:"torneios",licOk:false,licInfo:null};
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3400)}
+function openModal(h){$("#sheet").innerHTML=h;$("#modal").classList.add("open")}
+function closeModal(){$("#modal").classList.remove("open")}
+$("#modal").onclick=e=>{if(e.target.id==="modal")closeModal()};
+let deferred;addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferred=e;$("#btnInstall").style.display=""});
+$("#btnInstall").onclick=async()=>{if(deferred){deferred.prompt();await deferred.userChoice;deferred=null;$("#btnInstall").style.display="none"}};
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+const fmtData=d=>d?new Date(d+"T12:00").toLocaleDateString("pt-BR"):"";
+const fmtValor=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const teamName=id=>{const t=S.times.find(x=>x.id===id);return t?esc(t.nome):"A definir"};
+async function load(){
+ const pub=!S.user;
+ const [a,b,c,d]=await Promise.all([
+  sb.from("torneios").select("id,nome,data,local,status,created_at").order("data",{ascending:false}),
+  sb.from("categorias").select("id,torneio_id,nome,vagas,valor,formato,created_at").order("created_at"),
+  pub?sb.from("times").select("id,categoria_id,nome,jogador1,jogador2,status,checkin,seed,created_at").order("created_at")
+     :sb.from("times").select("*").order("created_at"),
+  sb.from("partidas").select("*").order("rodada").order("ordem")]);
+ for(const r of[a,b,c,d])if(r.error)console.error(r.error);
+ S.torneios=a.data||[];S.categorias=b.data||[];S.times=c.data||[];S.partidas=d.data||[];
+ if(!S.torneioId&&S.torneios.length)S.torneioId=S.torneios[0].id;
+ const cats=S.categorias.filter(x=>x.torneio_id===S.torneioId);
+ if(!cats.find(x=>x.id===S.categoriaId))S.categoriaId=cats[0]?.id||null;
+ render();
+}
+/* ---------- bracket logic (pure, tested) ---------- */
+function nextPow2(n){let p=1;while(p<n)p*=2;return p}
+function seedOrder(p){let o=[1,2];while(o.length<p){const n=o.length*2;o=o.flatMap(s=>[s,n+1-s])}return o}
+function elimMatches(teams){ // teams seeded array -> [{rodada,ordem,fase,t1,t2}]
+ const p=nextPow2(Math.max(2,teams.length)),ord=seedOrder(p),rounds=Math.log2(p),out=[];
+ const fase=r=>r===rounds?"Final":r===rounds-1?"Semifinal":r===rounds-2?"Quartas":"Fase "+r;
+ for(let i=0;i<p/2;i++){const a=teams[ord[2*i]-1]||null,b=teams[ord[2*i+1]-1]||null;
+  out.push({rodada:1,ordem:i+1,fase:fase(1),time1_id:a,time2_id:b,status:(a&&b)?"aguardando":(a||b)?"bye":"aguardando",vencedor_id:(a&&!b)?a:(!a&&b)?b:null})}
+ for(let r=2;r<=rounds;r++)for(let i=0;i<p/Math.pow(2,r);i++)
+  out.push({rodada:r,ordem:i+1,fase:fase(r),time1_id:null,time2_id:null,status:"aguardando",vencedor_id:null});
+ // propagate byes
+ out.filter(m=>m.status==="bye"&&m.vencedor_id).forEach(m=>{const nx=out.find(x=>x.rodada===2&&x.ordem===Math.ceil(m.ordem/2));
+  if(nx){if(m.ordem%2)nx.time1_id=m.vencedor_id;else nx.time2_id=m.vencedor_id}});
+ return out}
+function roundRobin(teams){const t=[...teams];if(t.length%2)t.push(null);const n=t.length,out=[];
+ for(let r=0;r<n-1;r++){let o=1;for(let i=0;i<n/2;i++){const a=t[i],b=t[n-1-i];
+   if(a&&b)out.push({rodada:r+1,ordem:o++,fase:"Todos contra todos",time1_id:a,time2_id:b,status:"aguardando"})}
+  t.splice(1,0,t.pop())}return out}
+function groupMatches(teams){const groups={};teams.forEach((t,i)=>{const g="Grupo "+String.fromCharCode(65+Math.floor(i/4));(groups[g]=groups[g]||[]).push(t)});
+ let out=[];for(const[g,ts]of Object.entries(groups))out.push(...roundRobin(ts).map(m=>({...m,fase:g})));
+ const ng=Object.keys(groups).length;let r=Math.max(1,...out.map(m=>m.rodada))+1;
+ if(ng>=2){out.push({rodada:r,ordem:1,fase:"Semifinal",time1_id:null,time2_id:null,status:"aguardando"},
+  {rodada:r,ordem:2,fase:"Semifinal",time1_id:null,time2_id:null,status:"aguardando"},
+  {rodada:r+1,ordem:1,fase:"Final",time1_id:null,time2_id:null,status:"aguardando"})}
+ return out}
+function doubleElimMatches(teams){const w=elimMatches(teams).map(m=>({...m,fase:"Chave vencedores · "+m.fase}));
+ const rounds=Math.max(...w.map(m=>m.rodada));let o=1;
+ for(let r=1;r<rounds;r++){const cnt=Math.max(1,Math.pow(2,rounds-r-1));
+  for(let i=0;i<cnt;i++)w.push({rodada:r,ordem:o++,fase:"Repescagem",time1_id:null,time2_id:null,status:"aguardando"})}
+ w.push({rodada:rounds+1,ordem:1,fase:"Grande final",time1_id:null,time2_id:null,status:"aguardando"});return w}
+function buildMatches(formato,teams){
+ if(formato==="todos")return roundRobin(teams);
+ if(formato==="grupos")return groupMatches(teams);
+ if(formato==="dupla")return doubleElimMatches(teams);
+ return elimMatches(teams)}
+/* ---------- public ---------- */
+function matchCard(m,admin){
+ const live=m.status==="jogando",done=m.status==="finalizada"||m.status==="wo";
+ return `<div class="match ${live?"live":""} ${done?"done":""}">
+ <div class="row"><span class="badge ${live?"live":""}">${live?"AO VIVO":esc(m.fase||"Jogo")}</span>
+ <span class="mut fix">${m.quadra?"Quadra "+esc(m.quadra):""} · Jogo ${m.ordem}</span></div>
+ <div class="team ${m.vencedor_id&&m.vencedor_id===m.time1_id?"win":""}"><span>${teamName(m.time1_id)}</span><span class="score">${m.sets_time1} <span class="mut">(${m.pontos_time1})</span></span></div>
+ <div class="team ${m.vencedor_id&&m.vencedor_id===m.time2_id?"win":""}"><span>${teamName(m.time2_id)}</span><span class="score">${m.sets_time2} <span class="mut">(${m.pontos_time2})</span></span></div>
+ ${m.status==="wo"?'<span class="badge">WO</span>':""}
+ ${admin?`<div class="bar"><button class="sm" onclick="scoreModal('${m.id}')">Placar / WO</button>
+ <button class="sm sec" onclick="courtModal('${m.id}')">Quadra</button>
+ <button class="sm sec" onclick="toggleLive('${m.id}')">${live?"Pausar":"Chamar p/ quadra"}</button></div>`:""}
+ </div>`}
+function renderPublic(){
+ const t=S.torneios.find(x=>x.id===S.torneioId),cats=S.categorias.filter(x=>x.torneio_id===S.torneioId);
+ const cat=cats.find(x=>x.id===S.categoriaId);
+ const ms=S.partidas.filter(m=>m.categoria_id===S.categoriaId);
+ const final=[...ms].filter(m=>/final/i.test(m.fase||"")&&m.vencedor_id).sort((a,b)=>b.rodada-a.rodada)[0];
+ const queue=ms.filter(m=>["aguardando","jogando"].includes(m.status)&&m.time1_id&&m.time2_id);
+ $("#app").innerHTML=`
+ ${S.torneios.length?`<label>Torneio</label><select onchange="S.torneioId=this.value;S.categoriaId=null;load()">
+  ${S.torneios.map(x=>`<option value="${x.id}" ${x.id===S.torneioId?"selected":""}>${esc(x.nome)} ${x.data?"· "+fmtData(x.data):""}</option>`).join("")}</select>
+  ${t?`<p class="mut">${esc(t.local||"")} · status: ${esc(t.status||"")}</p>`:""}`
+  :`<div class="card empty"><h3>Nenhum torneio cadastrado ainda</h3><p>Assim que o organizador criar o primeiro torneio, o chaveamento aparece aqui.</p></div>`}
+ <div class="bar">${cats.map(c=>`<button class="chip ${c.id===S.categoriaId?"on":""}" onclick="S.categoriaId='${c.id}';render()">${esc(c.nome)}</button>`).join("")}</div>
+ ${final?`<div class="card champ"><div class="badge gold">CAMPEÃO</div><h2 style="margin:6px 0">🏆 ${teamName(final.vencedor_id)}</h2><div class="mut">${esc(cat?.nome||"")}</div></div>`:""}
+ ${cat?`<div class="card"><div class="row"><div><h3>${esc(cat.nome)}</h3><span class="mut">${esc(cat.formato)} · ${cat.vagas} vagas · ${fmtValor(cat.valor)}</span></div>
+ <button class="fix" onclick="inscricaoModal()">Inscrever meu time</button></div>
+ <div class="mut" style="margin-top:8px">${S.times.filter(x=>x.categoria_id===cat.id&&x.status==="confirmado").length} time(s) confirmado(s)</div></div>`:""}
+ ${queue.length?`<h2>Fila de quadras</h2><div class="grid">${queue.slice(0,6).map(m=>matchCard(m,false)).join("")}</div>`:""}
+ <h2>Chaveamento e jogos</h2>
+ ${ms.length?[...new Set(ms.map(m=>m.fase||"Jogos"))].map(f=>`<h3>${esc(f)}</h3><div class="grid">${ms.filter(m=>(m.fase||"Jogos")===f).map(m=>matchCard(m,false)).join("")}</div>`).join("")
+  :`<div class="card empty">Chaveamento ainda não sorteado nesta categoria.</div>`}`;
+}
+function inscricaoModal(){const cat=S.categorias.find(x=>x.id===S.categoriaId);if(!cat)return toast("Escolha uma categoria");
+ openModal(`<h3>Inscrição — ${esc(cat.nome)}</h3>
+ <label>Nome do time</label><input id="i_nome"><label>Jogador 1</label><input id="i_j1">
+ <label>Jogador 2</label><input id="i_j2"><label>WhatsApp</label><input id="i_w" inputmode="tel" placeholder="(14) 9....">
+ <div class="bar"><button onclick="submitInscricao()">Enviar inscrição</button><button class="sec" onclick="closeModal()">Cancelar</button></div>
+ <p class="mut">A inscrição entra como pendente e o organizador confirma.</p>`)}
+async function submitInscricao(){const nome=$("#i_nome").value.trim();if(!nome)return toast("Informe o nome do time");
+ const{error}=await sb.from("times").insert({categoria_id:S.categoriaId,nome,jogador1:$("#i_j1").value.trim(),jogador2:$("#i_j2").value.trim(),whatsapp:$("#i_w").value.trim(),status:"pendente"});
+ if(error)return toast("Erro: "+error.message);closeModal();toast("Inscrição enviada! Aguarde a confirmação do organizador.");load()}
+/* ---------- auth + licence ---------- */
+$("#btnPanel").onclick=()=>{if(S.user){S.view="panel";checkLicence()}else loginModal()};
+function loginModal(){openModal(`<h3>Painel do organizador</h3><label>E-mail</label><input id="l_email" type="email">
+ <label>Senha</label><input id="l_pass" type="password">
+ <div class="bar"><button onclick="doLogin()">Entrar</button><button class="sec" onclick="closeModal()">Cancelar</button></div>`)}
+async function doLogin(){const{data,error}=await sb.auth.signInWithPassword({email:$("#l_email").value.trim(),password:$("#l_pass").value});
+ if(error)return toast("Erro: "+error.message);S.user=data.user;closeModal();S.view="panel";await load();checkLicence()}
+async function doLogout(){await sb.auth.signOut();S.user=null;S.licOk=false;S.view="public";load()}
+function deviceId(){let d=localStorage.getItem("torneios_device");if(!d){d="dev-"+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem("torneios_device",d)}return d}
+async function checkLicence(){
+ const stored=JSON.parse(localStorage.getItem("torneios_lic")||"null");
+ if(stored&&(stored.vitalicia||new Date(stored.expira_em)>new Date())){
+   // revalidate online when possible (revocation / extra days)
+   try{const ok=await validateKey(stored.chave,true);if(ok){S.licOk=true;render();return}}catch(e){S.licOk=true;render();return}
+ }
+ // first-run: no licences yet -> let owner in to generate the first key
+ const{data}=await sb.from("licencas").select("id").limit(1);
+ if(data&&data.length===0){S.licOk=true;S.licInfo={primeira:true};render();toast("Nenhuma licença criada: gere a primeira em Admin Licenças.");return}
+ S.licOk=false;render()}
+async function validateKey(chave,silent){
+ chave=String(chave||"").trim().toUpperCase();if(!chave){if(!silent)toast("Informe a chave");return false}
+ const{data:lic,error}=await sb.from("licencas").select("*").eq("chave",chave).maybeSingle();
+ if(error||!lic){if(!silent)toast("Chave não encontrada");return false}
+ if(!lic.ativa){if(!silent)toast("Licença revogada");return false}
+ let expira=lic.expira_em;
+ if(!lic.vitalicia&&expira&&new Date(expira)<new Date()){if(!silent)toast("Licença vencida");return false}
+ const dev=deviceId();
+ const{data:devs}=await sb.from("licenca_dispositivos").select("*").eq("licenca_id",lic.id);
+ const mine=(devs||[]).find(x=>x.device_id===dev);
+ if(!mine){if((devs||[]).length>=(lic.max_dispositivos||1)){if(!silent)toast("Limite de dispositivos atingido");return false}
+  const{error:e2}=await sb.from("licenca_dispositivos").insert({licenca_id:lic.id,device_id:dev});
+  if(e2){if(!silent)toast("Erro ao ativar: "+e2.message);return false}}
+ if(!lic.ativada_em){const now=new Date();expira=lic.vitalicia?null:new Date(now.getTime()+(lic.dias||30)*864e5).toISOString();
+  await sb.from("licencas").update({ativada_em:now.toISOString(),expira_em:expira}).eq("id",lic.id)}
+ localStorage.setItem("torneios_lic",JSON.stringify({chave,vitalicia:lic.vitalicia,expira_em:expira}));
+ S.licInfo=lic;return true}
+async function activate(){if(await validateKey($("#lic_key").value)){S.licOk=true;toast("Licença ativada neste dispositivo!");render()}}
+/* ---------- panel ---------- */
+function render(){
+ if(S.view==="public")return renderPublic();
+ if(!S.user){S.view="public";return renderPublic()}
+ if(!S.licOk){$("#app").innerHTML=`<div class="card" style="max-width:440px;margin:40px auto;text-align:center">
+  <h2>Ativação</h2><p class="mut">Insira a chave de licença para liberar as funções neste dispositivo.</p>
+  <input id="lic_key" placeholder="TRN-XXXX-XXXX-XXXX-XXXX" style="text-align:center;text-transform:uppercase">
+  <div class="bar" style="justify-content:center"><button onclick="activate()">Ativar</button>
+  <button class="sec" onclick="doLogout()">Sair</button></div></div>`;return}
+ const tabs=[["torneios","Torneios"],["categorias","Categorias"],["times","Times"],["jogos","Jogos / Sorteio"],["licencas","Admin Licenças"]];
+ $("#app").innerHTML=`<div class="bar"><div class="tabs">${tabs.map(([k,n])=>`<button class="${S.tab===k?"on":""}" onclick="S.tab='${k}';render()">${n}</button>`).join("")}</div>
+ <span style="flex:1"></span><button class="sec sm fix" onclick="S.view='public';render()">Ver como público</button>
+ <button class="sec sm fix" onclick="doLogout()">Sair</button></div><div id="tabBody"></div>`;
+ ({torneios:tabTorneios,categorias:tabCategorias,times:tabTimes,jogos:tabJogos,licencas:tabLicencas})[S.tab]();
+}
+const selTorneio=`<label>Torneio</label><select onchange="S.torneioId=this.value;S.categoriaId=null;load()">${S.torneios.map(x=>`<option value="${x.id}" ${x.id===S.torneioId?"selected":""}>${esc(x.nome)}</option>`).join("")}</select>`;
+function selCategoria(){const cats=S.categorias.filter(x=>x.torneio_id===S.torneioId);
+ return `<label>Categoria</label><select onchange="S.categoriaId=this.value;render()">${cats.map(c=>`<option value="${c.id}" ${c.id===S.categoriaId?"selected":""}>${esc(c.nome)}</option>`).join("")}</select>`}
+function tabTorneios(){$("#tabBody").innerHTML=`<div class="card"><h3>Novo torneio</h3>
+ <div class="row"><div><label>Nome</label><input id="t_nome"></div><div><label>Data</label><input id="t_data" type="date"></div>
+ <div><label>Local</label><input id="t_local"></div></div>
+ <div class="bar"><button onclick="saveTorneio()">Criar torneio + 4 categorias</button></div>
+ <p class="mut">Cria junto Masculino, Feminino, Misto e Master (editáveis depois).</p></div>
+ ${S.torneios.map(t=>`<div class="card"><div class="row"><div><h3>${esc(t.nome)}</h3><span class="mut">${fmtData(t.data)} · ${esc(t.local||"")} · ${esc(t.status||"")}</span></div>
+ <button class="sm sec fix" onclick="editTorneio('${t.id}')">Editar</button>
+ <button class="sm sec fix" onclick="delRow('torneios','${t.id}')">Excluir</button></div></div>`).join("")||'<div class="card empty">Nenhum torneio ainda.</div>'}`}
+async function saveTorneio(id){const nome=$("#t_nome").value.trim();if(!nome)return toast("Informe o nome");
+ const row={nome,data:$("#t_data").value||null,local:$("#t_local").value.trim(),status:$("#t_status")?.value||"inscricoes"};
+ if(id){const{error}=await sb.from("torneios").update(row).eq("id",id);if(error)return toast(error.message)}
+ else{const{data,error}=await sb.from("torneios").insert(row).select().single();if(error)return toast(error.message);
+  await sb.from("categorias").insert(["Masculino","Feminino","Misto","Master"].map(n=>({torneio_id:data.id,nome:n})));
+  S.torneioId=data.id}
+ closeModal();toast("Torneio salvo");load()}
+function editTorneio(id){const t=S.torneios.find(x=>x.id===id);
+ openModal(`<h3>Editar torneio</h3><label>Nome</label><input id="t_nome" value="${esc(t.nome)}">
+ <label>Data</label><input id="t_data" type="date" value="${t.data||""}"><label>Local</label><input id="t_local" value="${esc(t.local||"")}">
+ <label>Status</label><select id="t_status">${["inscricoes","em_andamento","finalizado"].map(s=>`<option ${s===t.status?"selected":""}>${s}</option>`).join("")}</select>
+ <div class="bar"><button onclick="saveTorneio('${id}')">Salvar</button><button class="sec" onclick="closeModal()">Cancelar</button></div>`)}
+function tabCategorias(){const cats=S.categorias.filter(x=>x.torneio_id===S.torneioId);
+ $("#tabBody").innerHTML=`<div class="card">${selTorneio}<h3>Nova categoria</h3>
+ <div class="row"><div><label>Nome</label><input id="c_nome" placeholder="Masculino"></div>
+ <div><label>Vagas</label><input id="c_vagas" type="number" value="16"></div>
+ <div><label>Valor (R$)</label><input id="c_valor" type="number" step="0.01" value="0"></div>
+ <div><label>Formato</label><select id="c_formato"><option value="eliminatoria">Eliminatória simples</option>
+ <option value="grupos">Grupos + eliminatória</option><option value="todos">Todos contra todos</option>
+ <option value="dupla">Dupla eliminatória</option></select></div></div>
+ <div class="bar"><button onclick="saveCategoria()">Adicionar categoria</button></div></div>
+ ${cats.map(c=>`<div class="card"><div class="row"><div><h3>${esc(c.nome)}</h3><span class="mut">${esc(c.formato)} · ${c.vagas} vagas · ${fmtValor(c.valor)} · ${S.times.filter(x=>x.categoria_id===c.id).length} times</span></div>
+ <button class="sm sec fix" onclick="editCategoria('${c.id}')">Editar</button>
+ <button class="sm sec fix" onclick="delRow('categorias','${c.id}')">Excluir</button></div></div>`).join("")}`}
+async function saveCategoria(id){const row={torneio_id:S.torneioId,nome:$("#c_nome").value.trim(),vagas:+$("#c_vagas").value||16,
+ valor:+$("#c_valor").value||0,formato:$("#c_formato").value};if(!row.nome)return toast("Informe o nome");
+ const{error}=id?await sb.from("categorias").update(row).eq("id",id):await sb.from("categorias").insert(row);
+ if(error)return toast(error.message);closeModal();toast("Categoria salva");load()}
+function editCategoria(id){const c=S.categorias.find(x=>x.id===id);
+ openModal(`<h3>Editar categoria</h3><label>Nome</label><input id="c_nome" value="${esc(c.nome)}">
+ <label>Vagas</label><input id="c_vagas" type="number" value="${c.vagas}"><label>Valor</label><input id="c_valor" type="number" step="0.01" value="${c.valor}">
+ <label>Formato</label><select id="c_formato">${["eliminatoria","grupos","todos","dupla"].map(f=>`<option ${f===c.formato?"selected":""}>${f}</option>`).join("")}</select>
+ <div class="bar"><button onclick="saveCategoria('${id}')">Salvar</button><button class="sec" onclick="closeModal()">Cancelar</button></div>`)}
+function tabTimes(){const ts=S.times.filter(x=>x.categoria_id===S.categoriaId);
+ $("#tabBody").innerHTML=`<div class="card">${selTorneio}${selCategoria()}<h3>Adicionar time</h3>
+ <div class="row"><div><label>Time</label><input id="tm_nome"></div><div><label>Jogador 1</label><input id="tm_j1"></div>
+ <div><label>Jogador 2</label><input id="tm_j2"></div><div><label>WhatsApp</label><input id="tm_w"></div></div>
+ <div class="bar"><button onclick="saveTime()">Adicionar confirmado</button></div></div>
+ <div class="card"><table><tr><th>Time</th><th>Status</th><th>Pago</th><th>Check-in</th><th></th></tr>
+ ${ts.map(t=>`<tr><td><b>${esc(t.nome)}</b><br><span class="mut">${esc(t.jogador1||"")} / ${esc(t.jogador2||"")}<br>${esc(t.whatsapp||"")}</span></td>
+ <td><select onchange="updTime('${t.id}','status',this.value)">${["pendente","confirmado","espera","cancelado"].map(s=>`<option ${s===t.status?"selected":""}>${s}</option>`).join("")}</select></td>
+ <td><input type="checkbox" ${t.pago?"checked":""} onchange="updTime('${t.id}','pago',this.checked)"></td>
+ <td><input type="checkbox" ${t.checkin?"checked":""} onchange="updTime('${t.id}','checkin',this.checked)"></td>
+ <td><button class="sm sec" onclick="delRow('times','${t.id}')">Excluir</button></td></tr>`).join("")||'<tr><td colspan="5" class="mut">Nenhum time nesta categoria.</td></tr>'}
+ </table></div>`}
+async function saveTime(){const nome=$("#tm_nome").value.trim();if(!nome||!S.categoriaId)return toast("Informe o time/categoria");
+ const{error}=await sb.from("times").insert({categoria_id:S.categoriaId,nome,jogador1:$("#tm_j1").value.trim(),jogador2:$("#tm_j2").value.trim(),whatsapp:$("#tm_w").value.trim(),status:"confirmado"});
+ if(error)return toast(error.message);toast("Time adicionado");load()}
+async function updTime(id,k,v){const{error}=await sb.from("times").update({[k]:v}).eq("id",id);if(error)toast(error.message);else load()}
+async function delRow(table,id){if(!confirm("Excluir mesmo?"))return;const{error}=await sb.from(table).delete().eq("id",id);
+ if(error)return toast(error.message);toast("Excluído");load()}
+function tabJogos(){const cat=S.categorias.find(x=>x.id===S.categoriaId);
+ const ms=S.partidas.filter(m=>m.categoria_id===S.categoriaId);
+ const conf=S.times.filter(x=>x.categoria_id===S.categoriaId&&x.status==="confirmado");
+ $("#tabBody").innerHTML=`<div class="card">${selTorneio}${selCategoria()}
+ <p class="mut">${conf.length} time(s) confirmado(s) · formato: <b>${esc(cat?.formato||"-")}</b></p>
+ <div class="bar"><button onclick="draw()">Sortear / gerar chaveamento</button>
+ <button class="sec" onclick="clearMatches()">Apagar jogos</button></div>
+ <p class="mut">O sorteio embaralha os confirmados e gera as partidas do formato da categoria. Sortear de novo apaga os jogos atuais da categoria.</p></div>
+ ${ms.length?[...new Set(ms.map(m=>m.fase||"Jogos"))].map(f=>`<h3>${esc(f)}</h3><div class="grid">${ms.filter(m=>(m.fase||"Jogos")===f).map(m=>matchCard(m,true)).join("")}</div>`).join("")
+ :'<div class="card empty">Nenhum jogo gerado ainda.</div>'}`}
+async function draw(){const cat=S.categorias.find(x=>x.id===S.categoriaId);if(!cat)return;
+ const conf=S.times.filter(x=>x.categoria_id===cat.id&&x.status==="confirmado");
+ if(conf.length<2)return toast("Precisa de pelo menos 2 times confirmados");
+ if(!confirm("Gerar chaveamento com "+conf.length+" times? Jogos atuais da categoria serão apagados."))return;
+ const ids=conf.map(x=>x.id).sort(()=>Math.random()-.5);
+ const ms=buildMatches(cat.formato,ids).map(m=>({categoria_id:cat.id,...m}));
+ await sb.from("partidas").delete().eq("categoria_id",cat.id);
+ const{error}=await sb.from("partidas").insert(ms);if(error)return toast(error.message);
+ toast("Chaveamento gerado: "+ms.length+" partidas");load()}
+async function clearMatches(){if(!confirm("Apagar todos os jogos da categoria?"))return;
+ await sb.from("partidas").delete().eq("categoria_id",S.categoriaId);load()}
+function scoreModal(id){const m=S.partidas.find(x=>x.id===id);
+ openModal(`<h3>Placar — ${esc(m.fase||"")}</h3>
+ <label>Sets ${teamName(m.time1_id)}</label><input id="s1" type="number" value="${m.sets_time1}">
+ <label>Pontos (set atual) ${teamName(m.time1_id)}</label><input id="p1" type="number" value="${m.pontos_time1}">
+ <label>Sets ${teamName(m.time2_id)}</label><input id="s2" type="number" value="${m.sets_time2}">
+ <label>Pontos (set atual) ${teamName(m.time2_id)}</label><input id="p2" type="number" value="${m.pontos_time2}">
+ <div class="bar"><button class="sec" onclick="saveScore('${id}',false)">Salvar placar ao vivo</button>
+ <button onclick="saveScore('${id}',true)">Finalizar jogo</button></div>
+ <div class="bar"><button class="sec sm" onclick="wo('${id}',1)">WO ${teamName(m.time1_id)}</button>
+ <button class="sec sm" onclick="wo('${id}',2)">WO ${teamName(m.time2_id)}</button>
+ <button class="sec sm" onclick="closeModal()">Fechar</button></div>`)}
+async function saveScore(id,finish){const m=S.partidas.find(x=>x.id===id);
+ const s1=+$("#s1").value||0,s2=+$("#s2").value||0;
+ const row={sets_time1:s1,sets_time2:s2,pontos_time1:+$("#p1").value||0,pontos_time2:+$("#p2").value||0,
+  status:finish?"finalizada":"jogando",vencedor_id:finish?(s1>s2?m.time1_id:s2>s1?m.time2_id:null):m.vencedor_id};
+ if(finish&&!row.vencedor_id)return toast("Sets empatados: defina o vencedor");
+ const{error}=await sb.from("partidas").update(row).eq("id",id);if(error)return toast(error.message);
+ if(finish)await advance({...m,...row});closeModal();toast(finish?"Jogo finalizado":"Placar atualizado");load()}
+async function wo(id,side){const m=S.partidas.find(x=>x.id===id);const venc=side===1?m.time2_id:m.time1_id;
+ const{error}=await sb.from("partidas").update({status:"wo",vencedor_id:venc}).eq("id",id);
+ if(error)return toast(error.message);await advance({...m,vencedor_id:venc});closeModal();load()}
+async function advance(m){if(!m.vencedor_id)return;
+ const sib=S.partidas.filter(x=>x.categoria_id===m.categoria_id);
+ const isRep=/repescagem/i.test(m.fase||"");
+ // winner -> next round same bracket family
+ const nx=sib.find(x=>x.rodada===m.rodada+1&&x.ordem===Math.ceil(m.ordem/2)&&!/repescagem/i.test(x.fase||"")===!isRep)
+   ||sib.find(x=>/grande final/i.test(x.fase||"")&&(!x.time1_id||!x.time2_id));
+ if(nx&&!/final/i.test(m.fase||"")){const slot=m.ordem%2?"time1_id":"time2_id";
+  if(!nx[slot]||nx[slot]===m.vencedor_id)await sb.from("partidas").update({[slot]:m.vencedor_id}).eq("id",nx.id)}
+ // loser -> repescagem (dupla eliminatoria, basic)
+ const loser=m.vencedor_id===m.time1_id?m.time2_id:m.time1_id;
+ if(loser&&!isRep){const rep=sib.find(x=>/repescagem/i.test(x.fase||"")&&(!x.time1_id||!x.time2_id));
+  if(rep)await sb.from("partidas").update({[rep.time1_id?"time2_id":"time1_id"]:loser}).eq("id",rep.id)}}
+function courtModal(id){const m=S.partidas.find(x=>x.id===id);
+ openModal(`<h3>Quadra</h3><label>Quadra / ordem na fila</label><input id="q" value="${esc(m.quadra||"")}" placeholder="1">
+ <div class="bar"><button onclick="saveCourt('${id}')">Salvar</button><button class="sec" onclick="closeModal()">Cancelar</button></div>`)}
+async function saveCourt(id){await sb.from("partidas").update({quadra:$("#q").value.trim()}).eq("id",id);closeModal();load()}
+async function toggleLive(id){const m=S.partidas.find(x=>x.id===id);
+ await sb.from("partidas").update({status:m.status==="jogando"?"aguardando":"jogando"}).eq("id",id);load()}
+/* ---------- Admin Licenças ---------- */
+async function tabLicencas(){const{data:lics}=await sb.from("licencas").select("*").order("created_at",{ascending:false});
+ const{data:devs}=await sb.from("licenca_dispositivos").select("*");
+ $("#tabBody").innerHTML=`<div class="card"><h3>Gerar chave</h3>
+ <div class="row"><div><label>Validade</label><select id="lic_dias">
+ <option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option>
+ <option value="180">180 dias</option><option value="365">365 dias</option><option value="vitalicia">Vitalícia</option></select></div>
+ <div><label>Dispositivos simultâneos</label><input id="lic_dev" type="number" value="1" min="1"></div></div>
+ <div class="bar"><button onclick="genKey()">Gerar chave</button></div>
+ <p class="mut">A validade começa na primeira ativação. A pessoa só digita a chave no sistema.</p></div>
+ ${(lics||[]).map(l=>{const ds=(devs||[]).filter(x=>x.licenca_id===l.id);
+  return `<div class="card"><div class="row"><div><h3 style="font-family:monospace">${esc(l.chave)}</h3>
+  <span class="mut">${l.vitalicia?"Vitalícia":(l.dias+" dias")}${l.expira_em?" · expira "+new Date(l.expira_em).toLocaleDateString("pt-BR"):" · não ativada"}
+  · ${ds.length}/${l.max_dispositivos} dispositivo(s) · ${l.ativa?"ativa":"REVOGADA"}</span></div>
+  <button class="sm sec fix" onclick="navigator.clipboard.writeText('${l.chave}');toast('Chave copiada')">Copiar</button>
+  <button class="sm sec fix" onclick="editKey('${l.id}')">Editar dias/dispositivos</button>
+  <button class="sm sec fix" onclick="revokeKey('${l.id}',${l.ativa})">${l.ativa?"Revogar":"Reativar"}</button></div>
+  ${ds.map(d=>`<div class="row mut"><span>${esc(d.device_id)} · ${new Date(d.created_at).toLocaleDateString("pt-BR")}</span>
+  <button class="sm sec fix" onclick="delRow('licenca_dispositivos','${d.id}')">Remover dispositivo</button></div>`).join("")}
+  </div>`}).join("")||'<div class="card empty">Nenhuma chave gerada ainda.</div>'}`;
+ S._lics=lics||[]}
+function genKeyStr(){const c="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const p=()=>Array.from({length:4},()=>c[Math.floor(Math.random()*c.length)]).join("");
+ return `TRN-${p()}-${p()}-${p()}-${p()}`}
+async function genKey(){const v=$("#lic_dias").value;
+ const{error}=await sb.from("licencas").insert({chave:genKeyStr(),dias:v==="vitalicia"?null:+v,vitalicia:v==="vitalicia",
+  max_dispositivos:Math.max(1,+$("#lic_dev").value||1)});
+ if(error)return toast(error.message);toast("Chave gerada");tabLicencas()}
+function editKey(id){const l=S._lics.find(x=>x.id===id);
+ openModal(`<h3>Editar chave</h3><p style="font-family:monospace">${esc(l.chave)}</p>
+ <label>Adicionar dias (0 = manter)</label><input id="ek_dias" type="number" value="0">
+ <label>Dispositivos simultâneos</label><input id="ek_dev" type="number" value="${l.max_dispositivos}" min="1">
+ <label><input type="checkbox" id="ek_vit" style="width:auto" ${l.vitalicia?"checked":""}> Vitalícia</label>
+ <div class="bar"><button onclick="saveKey('${id}')">Salvar</button><button class="sec" onclick="closeModal()">Cancelar</button></div>`)}
+async function saveKey(id){const l=S._lics.find(x=>x.id===id);const add=+$("#ek_dias").value||0;
+ const row={max_dispositivos:Math.max(1,+$("#ek_dev").value||1),vitalicia:$("#ek_vit").checked};
+ if(add){row.dias=(l.dias||0)+add;
+  if(l.expira_em)row.expira_em=new Date(new Date(l.expira_em).getTime()+add*864e5).toISOString()}
+ const{error}=await sb.from("licencas").update(row).eq("id",id);if(error)return toast(error.message);
+ closeModal();toast("Chave atualizada");tabLicencas()}
+async function revokeKey(id,ativa){await sb.from("licencas").update({ativa:!ativa}).eq("id",id);tabLicencas()}
+(async()=>{const{data}=await sb.auth.getSession();S.user=data.session?.user||null;await load();
+ if(S.user&&location.hash==="#admin"){S.view="panel";checkLicence()}})();
+setInterval(()=>{if(S.view==="public")load()},30000);
+</script></body></html>

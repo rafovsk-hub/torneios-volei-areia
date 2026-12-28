@@ -367,10 +367,84 @@ function vInicio(m){
     <div class="card stat"><b>${aoVivo.length}</b><span>Partidas ao vivo</span></div>
     <div class="card stat"><b>${money(recebido)}</b><span>Recebido</span></div>
   </div>
+  ${demoCardHTML()}
   ${champ?`<div class="card" style="border:2px solid var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px"><div class="row"><span style="font-size:40px">🏆</span><div><span class="pill orange">Campeão · ${esc(catById(champ.categoria_id)?.nome||"")}</span><h3 style="font-size:34px">${esc(timeNome(champ.vencedor_id))}</h3></div></div></div>`:""}
   <h3 class="faseTitle">Próximos jogos / fila de quadras</h3>
   ${proximos.length?proximos.map(p=>matchHTML(p,false)).join(""):`<div class="empty"><b>Nenhum jogo na fila</b>Faça o sorteio de uma categoria para gerar as partidas.</div>`}`;
   bindMatchButtons(m);
+  const cd=$("#criarDemo");if(cd)cd.onclick=criarTorneioDemo;
+  const ad=$("#apagarDemo");if(ad)ad.onclick=apagarTorneioDemo;
+  const sd=$("#simularDemo");if(sd)sd.onclick=()=>{tab="sorteio";render()};
+}
+/* ---------- TORNEIO DEMO ---------- */
+const isDemoTorneio=t=>!!t&&(/^Torneio Demo\b/i.test(t.nome||"")||/\[DEMO\]/.test(t.descricao||""));
+const demoTorneio=()=>D.torneios.find(isDemoTorneio);
+function demoCardHTML(){
+  const demo=demoTorneio();
+  if(demo){
+    const cats=D.categorias.filter(c=>c.torneio_id===demo.id);
+    const times=D.times.filter(t=>cats.some(c=>c.id===t.categoria_id));
+    return `<div class="card" style="border:2px dashed var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px">
+      <div class="row"><span style="font-size:34px">🧪</span><div style="flex:1"><span class="pill orange">DEMO · SIMULAÇÃO</span>
+      <h3 style="margin-top:4px">${esc(demo.nome)}</h3>
+      <p class="mut">${cats.length} categorias · ${times.length} times demo confirmados, pagos e com check-in. Vá em <b>Sorteio</b> para simular chaveamentos.</p></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="simularDemo">🎲 Simular sorteio</button>
+      <button class="btn danger" id="apagarDemo">🗑 Apagar torneio demo</button></div></div>`;
+  }
+  return `<div class="card" style="border:2px dashed var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px">
+    <div class="row"><span style="font-size:34px">🧪</span><div style="flex:1"><span class="pill orange">DEMO · SIMULAÇÃO</span>
+    <h3 style="margin-top:4px">Quer testar sem cadastrar nada?</h3>
+    <p class="mut">Cria um torneio demo com Masculino, Feminino, Misto e Master, 8 times confirmados em cada categoria, para simular sorteios e chaveamentos. Depois é só apagar.</p></div></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="criarDemo">🧪 Criar Torneio Demo</button></div></div>`;
+}
+const DEMO_TIMES={
+  Masculino:[["Rafael","Thiago"],["Lucas","Gabriel"],["Matheus","Pedro"],["Bruno","Felipe"],["André","Rodrigo"],["Caio","Vinícius"],["Diego","Leandro"],["Igor","Marcelo"]],
+  Feminino:[["Mariana","Juliana"],["Camila","Fernanda"],["Aline","Patrícia"],["Beatriz","Larissa"],["Renata","Tatiane"],["Vanessa","Priscila"],["Carolina","Amanda"],["Débora","Gisele"]],
+  Misto:[["Rafael","Mariana"],["Lucas","Camila"],["Matheus","Aline"],["Bruno","Beatriz"],["André","Renata"],["Caio","Vanessa"],["Diego","Carolina"],["Igor","Débora"]],
+  Master:[["Carlos","Roberto"],["Paulo","Sérgio"],["Marcos","Antônio"],["José","Fernando"],["Ricardo","Alexandre"],["Eduardo","Cláudio"],["Rogério","Valter"],["Gilberto","Osvaldo"]]
+};
+const DEMO_CIDADES=["Taquarituba","Itaporanga","Fartura","Piraju","Avaré","Coronel Macedo","Riversul","Itararé"];
+async function criarTorneioDemo(){
+  if(demoTorneio()){toast("Já existe um Torneio Demo. Apague o atual antes de criar outro.",true);return}
+  const btn=$("#criarDemo");if(btn){btn.disabled=true;btn.textContent="Criando torneio demo…"}
+  try{
+    const hoje=new Date();const data=hoje.toISOString().slice(0,10);
+    const torneio=await saveRow("torneios",{nome:"Torneio Demo — "+hoje.toLocaleDateString("pt-BR"),data,local:"Arena Demo",status:"em_andamento",descricao:"[DEMO] Torneio de simulação criado automaticamente para testar sorteios e chaveamentos. Pode apagar sem medo."},null,["nome","data","local","status"]);
+    if(!torneio?.id)throw new Error("Não foi possível criar o torneio demo.");
+    const catPayload=Object.keys(DEMO_TIMES).map(nome=>({torneio_id:torneio.id,nome,vagas:16,valor:0,formato:"eliminatoria",sets_para_vencer:1,pontos_por_set:21,quadras:"Quadra 1, Quadra 2",grupos:2,classificados_por_grupo:2,instrucoes:"[DEMO] Inscrição de simulação."}));
+    let r=await sb.from("categorias").insert(catPayload).select();
+    if(r.error&&/column|schema/i.test(r.error.message||""))r=await sb.from("categorias").insert(catPayload.map(({torneio_id,nome,vagas,valor,formato})=>({torneio_id,nome,vagas,valor,formato}))).select();
+    if(r.error)throw r.error;
+    const cats=r.data||[];
+    const times=[];
+    cats.forEach(cat=>{
+      (DEMO_TIMES[cat.nome]||[]).forEach(([j1,j2],i)=>{
+        times.push({categoria_id:cat.id,nome:j1+" / "+j2,jogador1:j1,jogador2:j2,responsavel:j1,cidade:DEMO_CIDADES[i%DEMO_CIDADES.length],status:"confirmado",pago:true,checkin:true,seed:i+1,cabeca_de_chave:i<2,inclusao_manual:true,observacoes:"[DEMO] Time de simulação."});
+      });
+    });
+    let tr=await sb.from("times").insert(times).select();
+    if(tr.error&&/column|schema/i.test(tr.error.message||""))tr=await sb.from("times").insert(times.map(({categoria_id,nome,jogador1,jogador2,status,pago,checkin,seed})=>({categoria_id,nome,jogador1,jogador2,status,pago,checkin,seed}))).select();
+    if(tr.error)throw tr.error;
+    toast("Torneio Demo criado ✔ 4 categorias e "+times.length+" times. Vá em Sorteio para simular!");
+    fTorneio=torneio.id;await refresh();
+  }catch(e){
+    toast("Erro ao criar o Torneio Demo: "+(e.message||e),true);
+    if(btn){btn.disabled=false;btn.textContent="🧪 Criar Torneio Demo"}
+  }
+}
+async function apagarTorneioDemo(){
+  const demo=demoTorneio();if(!demo)return;
+  if(!confirm("Apagar o \""+demo.nome+"\" e tudo dele (categorias, times demo, partidas e pagamentos demo)? Os torneios reais não são tocados."))return;
+  const btn=$("#apagarDemo");if(btn){btn.disabled=true;btn.textContent="Apagando…"}
+  try{
+    const{error}=await sb.from("torneios").delete().eq("id",demo.id);
+    if(error)throw error;
+    if(fTorneio===demo.id)fTorneio="";
+    toast("Torneio Demo apagado ✔");await refresh();
+  }catch(e){
+    toast("Erro ao apagar o Torneio Demo: "+(e.message||e),true);
+    if(btn){btn.disabled=false;btn.textContent="🗑 Apagar torneio demo"}
+  }
 }
 function matchHTML(p,actions){
   const done=p.status==="finalizada",live=p.status==="ao_vivo";

@@ -114,6 +114,34 @@ tr:last-child td{border-bottom:none}
 .scoreBoard .nm{font-weight:800;font-size:17px;min-height:44px}
 .pm{display:flex;gap:8px;justify-content:center}.pm button{width:52px;height:52px;font-size:26px;font-weight:900;border-radius:9px;border:none;background:var(--orange);color:#fff}
 .pm button.minus{background:#e2e8f0;color:var(--navy)}
+/* PONTUADOR (/pontuador, juiz/marcador no celular) */
+#pontuadorApp{min-height:100dvh;background:radial-gradient(900px 500px at 85% -10%,rgba(249,115,22,.35),transparent 60%),linear-gradient(160deg,#06162a,#0b2440 55%,#102f52);color:#fff;padding:18px 14px calc(22px + env(safe-area-inset-bottom))}
+.pontWrap{max-width:640px;margin:0 auto}
+.pontHead{text-align:center;margin:10px 0 18px}
+.pontHead h1{font-size:clamp(38px,11vw,58px);text-transform:uppercase;line-height:.95}
+.pontHead h1 .o{color:var(--orange);display:block}
+.pontCard{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:20px;backdrop-filter:blur(8px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.pinInput{font-family:"Barlow Condensed";font-size:52px;font-weight:700;letter-spacing:.45em;text-align:center;padding:10px 6px 10px 22px;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.25);color:#fff;border-radius:12px}
+.pinInput:focus{outline:3px solid var(--orange)}
+.pontMeta{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:14px}
+.pontMeta .pill{background:rgba(255,255,255,.12);color:#fff}
+.pontMeta .pill.orange{background:var(--orange)}
+.pontGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pontTeam{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-top:6px solid var(--orange);border-radius:14px;padding:16px 10px;text-align:center}
+.pontTeam.b{border-top-color:#38bdf8}
+.pontTeam .nm{font-weight:900;font-size:clamp(16px,4.6vw,21px);min-height:52px;display:flex;align-items:center;justify-content:center}
+.pontTeam .sets{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#cbd5e1}
+.pontTeam .pts{font-family:"Barlow Condensed";font-size:clamp(84px,26vw,128px);font-weight:700;line-height:1;margin:4px 0 12px}
+.pontBtns{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
+.pontBtns button{border:none;border-radius:12px;font-weight:900;cursor:pointer;min-height:64px}
+.pontBtns .minus{background:rgba(255,255,255,.14);color:#fff;font-size:30px}
+.pontBtns .plus{background:var(--orange);color:#fff;font-size:22px;box-shadow:0 10px 24px rgba(249,115,22,.4)}
+.pontBtns .plus:active,.pontBtns .minus:active{transform:scale(.97)}
+.pontBtns button:disabled{opacity:.4}
+.pontActions{display:grid;gap:10px;margin-top:14px}
+.pontActions .btn{min-height:56px;font-size:16px;border-radius:12px}
+.pontSync{text-align:center;color:#cbd5e1;font-size:13px;font-weight:700;margin-top:12px}
+.pinBig{font-family:"Barlow Condensed";font-size:40px;font-weight:700;letter-spacing:.3em;color:var(--navy)}
 @media(max-width:820px){.loginWrap{grid-template-columns:1fr;gap:26px}.loginSub{display:none}.formGrid{grid-template-columns:1fr}.brand small{display:none}.badgeLic{display:none}.match .t{font-size:14.5px}.scoreBoard .pts{font-size:64px}}
 </style>
 </head>
@@ -191,6 +219,8 @@ tr:last-child td{border-bottom:none}
   <main id="main"></main>
 </div>
 
+<div id="pontuadorApp" class="hidden"><div class="pontWrap" id="pontMain"></div></div>
+
 <div id="modalBack"><div class="modal" id="modalBox"></div></div>
 <div id="toasts"></div>
 
@@ -199,8 +229,10 @@ tr:last-child td{border-bottom:none}
 const SB_URL="https://yeoatmmphntltecdaesv.supabase.co";
 const SB_KEY="sb_publishable_P3ZG9Z37kdIumY2pxsz6aw_gVXKfvba";
 const IS_ADMIN_ROUTE=/\/admin\/?$/.test(location.pathname)||location.hash==="#admin";
+const IS_PONTUADOR_ROUTE=/\/pontuador\/?$/.test(location.pathname)||location.hash==="#pontuador";
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:"trn-painel-auth",persistSession:true,autoRefreshToken:true}});
 const sbAdmin=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:"trn-admin-licencas-auth",persistSession:true,autoRefreshToken:true}});
+const sbPont=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -209,9 +241,10 @@ const fmtDT=d=>d?new Date(d).toLocaleString("pt-BR",{day:"2-digit",month:"2-digi
 const FORMATO={eliminatoria:"Eliminatória simples",grupos:"Grupos + mata-mata",todos_contra_todos:"Todos contra todos",dupla:"Dupla eliminatória"};
 const STATUS_TIME={pendente:"Pendente",confirmado:"Confirmado",espera:"Lista de espera",cancelado:"Cancelado"};
 let user=null,profile=null,licenca=null,migrationMissing=false,adminUser=null;
-let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],config:null,licencas:[],dispositivos:[],profiles:[]};
+let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],config:null,licencas:[],dispositivos:[],profiles:[],juizes:[]};
+let pontuadorMigrationMissing=false;
 let tab="inicio",fTorneio="",fCategoria="",fStatus="",selCatSorteio="",selCatChave="",selCatClass="",preview=null;
-const TABS=[["inicio","Início"],["torneios","Torneios"],["categorias","Categorias"],["inscricoes","Inscrições"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["config","Configurações"]];
+const TABS=[["inicio","Início"],["torneios","Torneios"],["categorias","Categorias"],["inscricoes","Inscrições"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["juizes","Juízes / Marcador"],["config","Configurações"]];
 function toast(msg,err){const t=document.createElement("div");t.className="toast"+(err?" errT":"");t.textContent=msg;$("#toasts").appendChild(t);setTimeout(()=>t.remove(),4200)}
 function deviceId(){let d=localStorage.getItem("trn_device");if(!d){d="dev-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);localStorage.setItem("trn_device",d)}return d}
 const catById=id=>D.categorias.find(c=>c.id===id);
@@ -289,18 +322,19 @@ async function doLogout(){await sb.auth.signOut();location.reload()}
 $("#logoutBtn").addEventListener("click",doLogout);
 $("#licenceLogout").addEventListener("click",doLogout);
 let deferredInstall=null;
-window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("#installBtn").classList.remove("hidden")});
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("#installBtn").classList.remove("hidden");const pb=$("#pontInstallBtn");if(pb)pb.classList.remove("hidden")});
 $("#installBtn").addEventListener("click",async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$("#installBtn").classList.add("hidden")}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 
 /* ---------- DADOS ---------- */
 async function loadAll(){
   migrationMissing=false;
-  const q=async(t,order)=>{let r=sb.from(t).select("*");if(order)r=r.order(order,{ascending:true});const{data,error}=await r;if(error){if(t==="configuracoes"||t==="pagamentos")migrationMissing=true;return t==="configuracoes"?null:[]}return data};
-  const [tor,cat,tim,par,pag,cfg,pro]=await Promise.all([
+  pontuadorMigrationMissing=false;
+  const q=async(t,order)=>{let r=sb.from(t).select("*");if(order)r=r.order(order,{ascending:true});const{data,error}=await r;if(error){if(t==="configuracoes"||t==="pagamentos")migrationMissing=true;if(t==="juizes")pontuadorMigrationMissing=true;return t==="configuracoes"?null:[]}return data};
+  const [tor,cat,tim,par,pag,cfg,pro,jui]=await Promise.all([
     q("torneios","data"),q("categorias","created_at"),q("times","created_at"),q("partidas","ordem"),
-    q("pagamentos","created_at"),q("configuracoes"),q("profiles","created_at")]);
-  D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:[],dispositivos:[],profiles:pro||[]};
+    q("pagamentos","created_at"),q("configuracoes"),q("profiles","created_at"),q("juizes","created_at")]);
+  D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:[],dispositivos:[],profiles:pro||[],juizes:jui||[]};
   if(D.config?.organizacao)$("#brandName").textContent=D.config.organizacao;
   const badge=$("#licBadge");
   if(licenca?.vitalicia){badge.textContent="Licença vitalícia ✔";badge.className="badgeLic"}
@@ -326,7 +360,7 @@ function render(){
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   const m=$("#main");
   const banner=migrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração no Supabase.</b> Abra o SQL Editor do projeto e rode o arquivo <code>migracao-paridade.sql</code> para liberar Configurações, Financeiro e os campos novos. O restante do painel já funciona.</div>`:"";
-  const views={inicio:vInicio,torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,config:vConfig};
+  const views={inicio:vInicio,torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,juizes:vJuizes,config:vConfig};
   m.innerHTML=banner;views[tab](m);window.scrollTo(0,0);
 }
 async function refresh(){await loadAll();render()}
@@ -1077,6 +1111,340 @@ function vConfig(m){
     if(error){toast(error.message,true);render()}else{toast(ch.checked?"Usuário aprovado ✔":"Aprovação removida.");await refresh()}});
 }
 
+
+/* ---------- JUIZ / MARCADOR (painel) ---------- */
+function gerarPinJuiz(){
+  const usados=new Set(D.juizes.filter(j=>j.ativo).map(j=>String(j.pin)));
+  for(let i=0;i<200;i++){
+    const pin=String(Math.floor(1000+Math.random()*9000));
+    if(!usados.has(pin))return pin;
+  }
+  return String(Date.now()).slice(-4);
+}
+function partidaLabel(p){
+  if(!p)return "Sem jogo atribuído";
+  const cat=catById(p.categoria_id);
+  return `${torById(cat?.torneio_id)?.nome||"Torneio"} · ${cat?.nome||""} · ${p.fase||""}${p.grupo?" · "+p.grupo:""}${p.quadra?" · "+p.quadra:""} — ${timeNome(p.time1_id)} × ${timeNome(p.time2_id)} (${p.status==="ao_vivo"?"ao vivo":p.status})`;
+}
+function partidasAtribuiveis(){
+  return D.partidas.filter(p=>p.time1_id&&p.time2_id&&p.status!=="finalizada")
+    .sort((a,b)=>(a.status==="ao_vivo"?0:1)-(b.status==="ao_vivo"?0:1)||a.rodada-b.rodada||a.ordem-b.ordem);
+}
+function vJuizes(m){
+  const linkPontuador=location.origin+"/pontuador";
+  const jogos=partidasAtribuiveis();
+  const optsJogos=(sel)=>`<option value="">— Sem jogo por enquanto (aguardando) —</option>`+
+    jogos.map(p=>`<option value="${p.id}" ${sel===p.id?"selected":""}>${esc(partidaLabel(p))}</option>`).join("");
+  m.innerHTML=`<div class="pageHead"><h2>Cadastrar Juiz / Marcador</h2></div>
+  ${pontuadorMigrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração do pontuador.</b> Abra o SQL Editor do Supabase e rode o arquivo <code>migracao-pontuador.sql</code> para liberar o cadastro de juízes e o acesso pelo PIN.</div>`:""}
+  <div class="banner">📱 O juiz instala/abre <b>${esc(linkPontuador)}</b> no celular, digita só o <b>PIN de 4 números</b> e já cai no jogo dele para marcar pontos e sets. Ao finalizar, o placar vai automático para este painel. <button class="btn sm ghost" id="copyPontLink" style="margin-left:8px">Copiar link do pontuador</button></div>
+  <form class="card" id="juizForm" style="margin-bottom:20px"><h3>Novo juiz / marcador</h3>
+    <div class="formGrid" style="margin-top:14px">
+      ${fld("Nome do juiz / marcador","nome","","text")}
+      <div><label>Jogo que ele vai apitar</label><select name="partida_id">${optsJogos("")}</select></div>
+    </div>
+    <p class="mut" style="margin:12px 0">O PIN de 4 números é gerado automaticamente e é único entre os juízes ativos.</p>
+    <button class="btn" type="submit" ${pontuadorMigrationMissing?"disabled":""}>Cadastrar e gerar PIN</button>
+  </form>
+  <h3 class="faseTitle">Juízes cadastrados</h3>
+  ${D.juizes.length?`<div class="grid g2">${D.juizes.map(j=>{
+    const p=D.partidas.find(x=>x.id===j.partida_id);
+    return `<div class="card"><div class="row"><h3>${esc(j.nome)}</h3><span style="flex:1"></span>
+      <span class="pill ${j.ativo?"ok":"bad"}">${j.ativo?"Ativo":"Revogado"}</span></div>
+    <div class="pinBig">${esc(j.pin)}</div>
+    <p class="mut" style="margin:6px 0 12px">${esc(partidaLabel(p))}</p>
+    <label>Trocar o jogo deste juiz</label>
+    <select data-juiz-jogo="${j.id}" style="margin-bottom:12px">${optsJogos(j.partida_id||"")}</select>
+    <div class="row">
+      <button class="btn sm ghost" data-juiz-copy="${esc(j.pin)}">Copiar PIN</button>
+      <button class="btn sm ghost" data-juiz-regen="${j.id}">Gerar novo PIN</button>
+      ${j.ativo?`<button class="btn sm danger" data-juiz-revoke="${j.id}">Revogar</button>`:`<button class="btn sm ok" data-juiz-react="${j.id}">Reativar</button>`}
+      <button class="btn sm danger" data-juiz-del="${j.id}">Excluir</button>
+    </div></div>`}).join("")}</div>`
+  :`<div class="empty"><b>Nenhum juiz cadastrado</b>Cadastre acima, passe o PIN e o link do pontuador para ele.</div>`}`;
+  $("#copyPontLink").onclick=async()=>{try{await navigator.clipboard.writeText(linkPontuador);toast("Link do pontuador copiado ✔")}catch(e){toast(linkPontuador)}};
+  $("#juizForm").addEventListener("submit",async e=>{
+    e.preventDefault();const fd=new FormData(e.target);
+    const nome=String(fd.get("nome")||"").trim();
+    if(!nome){toast("Informe o nome do juiz.",true);return}
+    const pin=gerarPinJuiz();
+    const{error}=await sb.from("juizes").insert({nome,pin,partida_id:fd.get("partida_id")||null,ativo:true});
+    if(error){toast(error.message,true);return}
+    toast(`Juiz cadastrado ✔ PIN de ${nome}: ${pin}`);
+    await refresh();
+  });
+  m.querySelectorAll("[data-juiz-copy]").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.juizCopy);toast("PIN copiado ✔")}catch(e){toast("PIN: "+b.dataset.juizCopy)}});
+  m.querySelectorAll("[data-juiz-jogo]").forEach(sel=>sel.onchange=async()=>{
+    const{error}=await sb.from("juizes").update({partida_id:sel.value||null}).eq("id",sel.dataset.juizJogo);
+    if(error){toast(error.message,true);render()}else{toast("Jogo do juiz atualizado ✔");await refresh()}
+  });
+  m.querySelectorAll("[data-juiz-regen]").forEach(b=>b.onclick=async()=>{
+    const pin=gerarPinJuiz();
+    const{error}=await sb.from("juizes").update({pin}).eq("id",b.dataset.juizRegen);
+    if(error)toast(error.message,true);else{toast("Novo PIN gerado: "+pin);await refresh()}
+  });
+  m.querySelectorAll("[data-juiz-revoke]").forEach(b=>b.onclick=async()=>{
+    if(!confirm("Revogar este juiz? O PIN dele para de funcionar na hora."))return;
+    const{error}=await sb.from("juizes").update({ativo:false}).eq("id",b.dataset.juizRevoke);
+    if(error)toast(error.message,true);else{toast("Juiz revogado.");await refresh()}
+  });
+  m.querySelectorAll("[data-juiz-react]").forEach(b=>b.onclick=async()=>{
+    const{error}=await sb.from("juizes").update({ativo:true}).eq("id",b.dataset.juizReact);
+    if(error)toast(error.message,true);else{toast("Juiz reativado ✔");await refresh()}
+  });
+  m.querySelectorAll("[data-juiz-del]").forEach(b=>b.onclick=()=>confirmDel("Excluir este juiz definitivamente?",async()=>{
+    const{error}=await sb.from("juizes").delete().eq("id",b.dataset.juizDel);if(error)throw error;
+  }));
+}
+
+/* ---------- PONTUADOR (/pontuador, juiz no celular) ---------- */
+let pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,
+  sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false};
+function pontManifest(){
+  try{
+    const man={name:"Pontuador — Torneios Vôlei de Areia",short_name:"Pontuador",start_url:"/pontuador",scope:"/",
+      display:"standalone",background_color:"#0b2440",theme_color:"#0b2440",
+      icons:[{src:location.origin+"/icons/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]};
+    const link=document.querySelector('link[rel="manifest"]');
+    if(link)link.href="data:application/manifest+json,"+encodeURIComponent(JSON.stringify(man));
+  }catch(e){}
+}
+function pontInstallHTML(){
+  return `<button class="btn navy ${deferredInstall?"":"hidden"}" id="pontInstallBtn" style="width:100%;min-height:52px;margin-top:12px">⬇ Instalar aplicativo do pontuador</button>
+  <p class="pontSync">Para instalar: toque em “Instalar” quando aparecer, ou no menu do navegador escolha <b>Adicionar à tela inicial</b>. O ícone abre direto nesta tela do PIN.</p>`;
+}
+function bindPontInstall(){
+  const b=$("#pontInstallBtn");if(!b)return;
+  b.onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;b.classList.add("hidden")}};
+}
+function pontPinScreen(msg){
+  document.title="Pontuador — Torneios Vôlei de Areia";
+  $("#pontuadorApp").classList.remove("hidden");
+  $("#pontMain").innerHTML=`
+    <div class="pontHead"><span class="selo"><span>JUIZ / MARCADOR</span></span>
+      <h1>Pontuador<span class="o">Vôlei de Areia</span></h1></div>
+    <form class="pontCard" id="pontPinForm">
+      <p style="text-align:center;color:#cbd5e1;font-weight:600;margin-bottom:16px">Digite seu PIN de 4 números para abrir o jogo que você vai apitar.</p>
+      ${msg?`<div class="err">${esc(msg)}</div>`:""}
+      <input class="pinInput" id="pontPin" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required>
+      <button class="btn" id="pontPinBtn" type="submit" style="width:100%;min-height:58px;font-size:17px;margin-top:16px">Entrar no meu jogo</button>
+      ${pontInstallHTML()}
+    </form>`;
+  bindPontInstall();
+  const inp=$("#pontPin");inp.focus();
+  inp.addEventListener("input",()=>{inp.value=inp.value.replace(/\D/g,"").slice(0,4)});
+  $("#pontPinForm").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const pin=inp.value.trim();
+    if(!/^\d{4}$/.test(pin)){pontPinScreen("O PIN tem 4 números. Confira e tente de novo.");return}
+    // trava simples de tentativas neste aparelho (PIN de 4 dígitos é fraco: ver nota na migração)
+    const tent=JSON.parse(localStorage.getItem("trn_pont_tent")||'{"n":0,"ate":0}');
+    if(tent.ate>Date.now()){pontPinScreen("Muitas tentativas. Aguarde "+Math.ceil((tent.ate-Date.now())/1000)+"s e tente de novo.");return}
+    const btn=$("#pontPinBtn");btn.disabled=true;btn.textContent="Conferindo PIN…";
+    const{data:juiz,error}=await sbPont.from("juizes").select("*").eq("pin",pin).eq("ativo",true).maybeSingle();
+    if(error||!juiz){
+      tent.n=(tent.n||0)+1;
+      if(tent.n>=5){tent.ate=Date.now()+60000;tent.n=0}
+      localStorage.setItem("trn_pont_tent",JSON.stringify(tent));
+      pontPinScreen(error?"Sem conexão para conferir o PIN. Tente de novo com internet.":"PIN não encontrado ou revogado. Confira com o organizador.");
+      return;
+    }
+    localStorage.removeItem("trn_pont_tent");
+    localStorage.setItem("trn_pont_pin",pin);
+    pont.juiz=juiz;
+    await pontLoad();
+    pontStartPoll();
+  });
+}
+async function pontLoad(){
+  const{data:juiz,error}=await sbPont.from("juizes").select("*").eq("id",pont.juiz.id).eq("ativo",true).maybeSingle();
+  if(error||!juiz){
+    pontStopPoll();localStorage.removeItem("trn_pont_pin");pont.juiz=null;
+    pontPinScreen("Seu acesso foi revogado ou o PIN mudou. Digite o PIN atual.");
+    return;
+  }
+  pont.juiz=juiz;
+  if(!juiz.partida_id){pont.partida=null;pontWaiting();return}
+  const{data:p,error:pe}=await sbPont.from("partidas").select("*").eq("id",juiz.partida_id).maybeSingle();
+  if(pe||!p){pont.partida=null;pontWaiting("O jogo atribuído não foi encontrado. Aguardando o organizador…");return}
+  const mudouJogo=!pont.partida||pont.partida.id!==p.id;
+  pont.partida=p;
+  const[catR,t1R,t2R]=await Promise.all([
+    sbPont.from("categorias").select("*").eq("id",p.categoria_id).maybeSingle(),
+    p.time1_id?sbPont.from("times").select("id,nome,jogador1,jogador2").eq("id",p.time1_id).maybeSingle():Promise.resolve({data:null}),
+    p.time2_id?sbPont.from("times").select("id,nome,jogador1,jogador2").eq("id",p.time2_id).maybeSingle():Promise.resolve({data:null})]);
+  pont.cat=catR.data||null;pont.time1=t1R.data||null;pont.time2=t2R.data||null;
+  if(pont.cat?.torneio_id){
+    const{data:t}=await sbPont.from("torneios").select("id,nome,local").eq("id",pont.cat.torneio_id).maybeSingle();
+    pont.torneio=t||null;
+  }else pont.torneio=null;
+  if(!pont.time1||!pont.time2){pontWaiting("Seu jogo ainda está sem os dois times definidos. Aguardando o organizador…");return}
+  if(mudouJogo||!pont.pending){
+    pont.sets1=p.sets_time1||0;pont.sets2=p.sets_time2||0;
+    pont.pts1=p.pontos_time1||0;pont.pts2=p.pontos_time2||0;
+    pont.hist=Array.isArray(p.historico_sets)?[...p.historico_sets]:[];
+    pont.finalizada=p.status==="finalizada";
+  }
+  pontDraw();
+}
+function pontWaiting(msg){
+  $("#pontMain").innerHTML=`
+    <div class="pontHead"><span class="selo"><span>JUIZ / MARCADOR</span></span>
+      <h1>Pontuador<span class="o">Vôlei de Areia</span></h1></div>
+    <div class="pontCard" style="text-align:center">
+      <div style="font-size:52px">🏐</div>
+      <h2 style="text-transform:uppercase;font-size:30px;margin:8px 0">Olá, ${esc(pont.juiz.nome)}!</h2>
+      <p style="color:#cbd5e1;font-weight:600">${esc(msg||"Você ainda não tem um jogo atribuído. Assim que o organizador atribuir, ele aparece aqui automaticamente.")}</p>
+      <p class="pontSync">⏳ Aguardando… esta tela atualiza sozinha a cada poucos segundos.</p>
+      ${pontInstallHTML()}
+      <button class="btn ghost" id="pontSair" style="width:100%;min-height:52px;margin-top:12px;background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3)">Sair / trocar PIN</button>
+    </div>`;
+  bindPontInstall();
+  $("#pontSair").onclick=pontLogout;
+}
+function pontDraw(){
+  const p=pont.partida,cat=pont.cat;
+  const alvo=cat?.sets_para_vencer||1;
+  const hist=pont.hist.map(h=>h.wo?"WO":h.t1+"×"+h.t2).join(" · ");
+  const team=(lado,time,sets,pts)=>`
+    <div class="pontTeam ${lado===2?"b":""}">
+      <div class="nm">${esc(time?.nome||"A definir")}</div>
+      <div class="sets">Sets ${sets}</div>
+      <div class="pts">${pts}</div>
+      <div class="pontBtns">
+        <button type="button" class="minus" data-pont-pm="${lado},-1" ${pont.finalizada?"disabled":""}>−</button>
+        <button type="button" class="plus" data-pont-pm="${lado},1" ${pont.finalizada?"disabled":""}>+1 ponto</button>
+      </div>
+    </div>`;
+  $("#pontMain").innerHTML=`
+    <div class="pontHead" style="margin-bottom:12px"><span class="selo"><span>${esc(pont.juiz.nome)}</span></span>
+      <h1 style="font-size:clamp(30px,9vw,44px)">${esc(pont.torneio?.nome||"Torneio")}</h1></div>
+    <div class="pontMeta">
+      <span class="pill orange">${esc(cat?.nome||"Categoria")}</span>
+      <span class="pill">${esc(p.fase||"")}${p.grupo?" · "+esc(p.grupo):""}</span>
+      ${p.quadra?`<span class="pill">📍 ${esc(p.quadra)}</span>`:""}
+      <span class="pill">Melhor de ${alvo*2-1} · ${cat?.pontos_por_set||21} pts/set</span>
+      ${pont.finalizada?`<span class="pill" style="background:var(--ok)">✔ Finalizada</span>`:`<span class="pill" style="background:var(--bad)">● Ao vivo</span>`}
+    </div>
+    <div class="pontGrid">
+      ${team(1,pont.time1,pont.sets1,pont.pts1)}
+      ${team(2,pont.time2,pont.sets2,pont.pts2)}
+    </div>
+    ${hist?`<p class="pontSync">Sets anteriores: <b>${esc(hist)}</b></p>`:""}
+    ${pont.finalizada?`
+      <div class="pontCard" style="text-align:center;margin-top:14px">
+        <div style="font-size:44px">🏆</div>
+        <h2 style="text-transform:uppercase">Placar enviado ao painel ✔</h2>
+        <p style="color:#cbd5e1;font-weight:600;margin-top:6px">Vencedor: <b>${esc(p.vencedor_id===pont.time1?.id?pont.time1.nome:pont.time2?.nome||"")}</b> · Sets ${pont.sets1} × ${pont.sets2}</p>
+        <p class="pontSync">Se o organizador atribuir outro jogo para você, ele aparece aqui automaticamente.</p>
+      </div>`
+    :`<div class="pontActions">
+        <button class="btn navy" id="pontFecharSet" style="background:#fff;color:var(--navy)">✔ Fechar set (${pont.pts1} × ${pont.pts2})</button>
+        <button class="btn" id="pontFinalizar">🏆 Finalizar partida e enviar placar</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <button class="btn ghost" id="pontWo1" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:48px">WO ${esc(pont.time1?.nome||"")}</button>
+          <button class="btn ghost" id="pontWo2" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:48px">WO ${esc(pont.time2?.nome||"")}</button>
+        </div>
+      </div>`}
+    <p class="pontSync" id="pontSyncMsg">${pont.saving?"💾 Salvando placar…":"✔ Placar sincronizado com o painel"}</p>
+    ${pontInstallHTML()}
+    <button class="btn ghost" id="pontSair" style="width:100%;min-height:48px;margin-top:10px;background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3)">Sair / trocar PIN</button>`;
+  bindPontInstall();
+  $("#pontSair").onclick=pontLogout;
+  document.querySelectorAll("[data-pont-pm]").forEach(b=>b.onclick=()=>{
+    const[lado,d]=b.dataset.pontPm.split(",").map(Number);
+    if(lado===1)pont.pts1=Math.max(0,pont.pts1+d);else pont.pts2=Math.max(0,pont.pts2+d);
+    pont.pending=true;pontDraw();pontSave(false);
+  });
+  const fs=$("#pontFecharSet");if(fs)fs.onclick=()=>pontFecharSet(false);
+  const fin=$("#pontFinalizar");if(fin)fin.onclick=()=>{
+    if(pont.pts1!==pont.pts2&&(pont.pts1>0||pont.pts2>0)){
+      if(confirm("O set atual está "+pont.pts1+" × "+pont.pts2+". Fechar esse set e finalizar a partida?"))pontFecharSet(true);
+      return;
+    }
+    if(pont.sets1===pont.sets2){toast("Sets empatados — feche um set para definir o vencedor.",true);return}
+    if(confirm("Finalizar a partida e enviar o placar ao painel?"))pontFinalizar();
+  };
+  const wo1=$("#pontWo1");if(wo1)wo1.onclick=()=>{if(confirm("WO de "+pont.time1.nome+"? O outro time vence.")){pont.hist.push({wo:true});pont.sets2=alvo;pont.pts1=0;pont.pts2=0;pontFinalizar(pont.time2.id)}};
+  const wo2=$("#pontWo2");if(wo2)wo2.onclick=()=>{if(confirm("WO de "+pont.time2.nome+"? O outro time vence.")){pont.hist.push({wo:true});pont.sets1=alvo;pont.pts1=0;pont.pts2=0;pontFinalizar(pont.time1.id)}};
+}
+function pontFecharSet(finalizarDepois){
+  const alvo=pont.cat?.sets_para_vencer||1;
+  if(pont.pts1===pont.pts2){toast("Set empatado — alguém precisa estar na frente para fechar.",true);return}
+  pont.hist.push({t1:pont.pts1,t2:pont.pts2});
+  if(pont.pts1>pont.pts2)pont.sets1++;else pont.sets2++;
+  pont.pts1=0;pont.pts2=0;pont.pending=true;
+  if(finalizarDepois||pont.sets1>=alvo||pont.sets2>=alvo)pontFinalizar();
+  else{pontDraw();pontSave(false);toast("Set fechado ✔ Sets "+pont.sets1+" × "+pont.sets2)}
+}
+async function pontFinalizar(vencedorForcado){
+  const vencedor=vencedorForcado||(pont.sets1>pont.sets2?pont.time1.id:pont.time2.id);
+  pont.finalizada=true;pont.pending=true;pontDraw();
+  while(pont.saving)await new Promise(r=>setTimeout(r,200));
+  const ok=await pontSave(true,vencedor);
+  if(ok){
+    await pontAvancarVencedor(vencedor);
+    toast("🏆 Partida finalizada — placar enviado ao painel ✔");
+    pontLoad();
+  }else{
+    pont.finalizada=false;pontDraw();
+  }
+}
+async function pontSave(finalizar,vencedor){
+  if(pont.saving&&!finalizar)return true;
+  pont.saving=true;
+  const msg=$("#pontSyncMsg");if(msg)msg.textContent="💾 Salvando placar…";
+  const payload={sets_time1:pont.sets1,sets_time2:pont.sets2,pontos_time1:pont.pts1,pontos_time2:pont.pts2,
+    historico_sets:pont.hist,status:finalizar?"finalizada":"ao_vivo",vencedor_id:finalizar?vencedor:null};
+  let r=await sbPont.from("partidas").update(payload).eq("id",pont.partida.id);
+  if(r.error&&/column|schema/i.test(r.error.message||"")){delete payload.historico_sets;r=await sbPont.from("partidas").update(payload).eq("id",pont.partida.id)}
+  pont.saving=false;
+  if(r.error){
+    toast("Sem conexão para salvar o placar. Confira a internet e toque em +1/−1 para tentar de novo.",true);
+    const m2=$("#pontSyncMsg");if(m2)m2.textContent="⚠ Placar ainda não salvo — sem conexão";
+    return false;
+  }
+  pont.pending=false;
+  if(pont.partida)Object.assign(pont.partida,payload);
+  const m3=$("#pontSyncMsg");if(m3)m3.textContent="✔ Placar sincronizado com o painel";
+  return true;
+}
+async function pontAvancarVencedor(vencedor){
+  const p=pont.partida;
+  if(!p||/grupos|todos contra todos|perdedores/i.test(p.fase||""))return;
+  const{data:parts}=await sbPont.from("partidas").select("*").eq("categoria_id",p.categoria_id);
+  if(!parts)return;
+  const next=parts.find(x=>x.rodada===p.rodada+1&&x.ordem===Math.ceil(p.ordem/2)&&!/perdedores/i.test(x.fase||""));
+  if(next){
+    const upd=p.ordem%2===1?{time1_id:vencedor}:{time2_id:vencedor};
+    // anon só atualiza colunas de placar + time1_id/time2_id p/ este avanço (ver migração).
+    const{error}=await sbPont.from("partidas").update(upd).eq("id",next.id);
+    if(error)console.warn("Avanço do vencedor não aplicado pelo pontuador:",error.message);
+  }
+}
+function pontStartPoll(){
+  pontStopPoll();
+  pont.pollTimer=setInterval(()=>{if(!pont.saving)pontLoad()},5000);
+}
+function pontStopPoll(){if(pont.pollTimer){clearInterval(pont.pollTimer);pont.pollTimer=null}}
+function pontLogout(){
+  pontStopPoll();localStorage.removeItem("trn_pont_pin");
+  pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false};
+  pontPinScreen();
+}
+async function bootPontuador(){
+  pontManifest();
+  $("#pontuadorApp").classList.remove("hidden");
+  const pinSalvo=localStorage.getItem("trn_pont_pin");
+  if(pinSalvo&&/^\d{4}$/.test(pinSalvo)){
+    const{data:juiz}=await sbPont.from("juizes").select("*").eq("pin",pinSalvo).eq("ativo",true).maybeSingle();
+    if(juiz){pont.juiz=juiz;await pontLoad();pontStartPoll();return}
+    localStorage.removeItem("trn_pont_pin");
+  }
+  pontPinScreen();
+}
+
+
 /* ---------- ADMIN LICENÇAS ---------- */
 function gerarChave(){
   const bloco=()=>Array.from({length:4},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*32)]).join("");
@@ -1173,7 +1541,7 @@ async function enterAdmin(){
   try{await adminRefresh()}catch(e){m.innerHTML=`<div class="banner">⚠ Não foi possível carregar as licenças: ${esc(e.message||e)}</div>`}
 }
 $("#adminLogoutBtn").addEventListener("click",async()=>{await sbAdmin.auth.signOut();location.reload()});
-if(IS_ADMIN_ROUTE)bootAdmin();else boot();
+if(IS_PONTUADOR_ROUTE)bootPontuador();else if(IS_ADMIN_ROUTE)bootAdmin();else boot();
 </script>
 </body>
 </html>

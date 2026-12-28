@@ -33,3 +33,4 @@ com deploy command `npx wrangler deploy`. Não usar os dois ao mesmo tempo.
 Versão portada igual ao painel original: login fotográfico, Início, Torneios, Categorias completas, Inscrições, Sorteio com prévia, Chaveamento/placar ponto a ponto, Classificação/pódio, Financeiro, Configurações/usuários, Mercado Pago só superadmin (pré-integrado, sem credencial secreta no front) e Admin Licenças com ativação de um campo só.
 Antes de usar, rodar `migracao-paridade.sql` no SQL Editor do Supabase.
 Licença: conferência na tabela do Supabase + aparelho; sem servidor próprio não há token assinado — para vender a terceiros, validar no servidor depois.
+

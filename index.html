@@ -244,6 +244,7 @@ html,body{overflow-x:hidden;max-width:100%}
     </div>
     <nav><div class="tabs" id="tabs"></div></nav>
   </header>
+  <div class="banner hidden" id="offlineBanner" style="margin:12px auto 0;max-width:1180px"></div>
   <main id="main"></main>
 </div>
 
@@ -283,6 +284,140 @@ let previewTempNomes={};
 const isResenhaCat=c=>!!c&&(c.formato==="resenha_amigos"||/resenha amigos/i.test(c.nome||""));
 const isResenhaTemp=t=>!!t&&(t.resenha_temp===true||t.status==="resenha_temp"||/\[RESENHA\] Dupla tempor/i.test(t.observacoes||""));
 const isSuper=()=>["super_admin","superadmin"].includes(profile?.role);
+/* ---------- OFFLINE DO PAINEL: snapshot local + fila de sincronização ----------
+   Depois da 1ª ativação/login com internet, o painel funciona sem internet:
+   dados ficam salvos neste aparelho e toda alteração entra numa fila que
+   sincroniza sozinha quando a internet voltar (última escrita vence).
+   O Pontuador NÃO usa isto: ele exige internet (ver pontSemInternet). */
+const SNAP_KEY="trn_snapshot_v1",QUEUE_KEY="trn_queue_v1";
+let offlineMode=false,syncingQueue=false;
+const rawFrom=sb.from.bind(sb);
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():"id-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,12);
+const fila=()=>{try{return JSON.parse(localStorage.getItem(QUEUE_KEY)||"[]")}catch(e){return[]}};
+const salvarFila=q=>{try{localStorage.setItem(QUEUE_KEY,JSON.stringify(q))}catch(e){}};
+function salvarSnapshot(){
+  if(IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE)return;
+  try{localStorage.setItem(SNAP_KEY,JSON.stringify({em:new Date().toISOString(),D,profile}))}catch(e){}
+}
+function carregarSnapshot(){
+  try{const snap=JSON.parse(localStorage.getItem(SNAP_KEY)||"null");
+    if(snap&&snap.D){D=Object.assign(D,snap.D);if(snap.profile&&!profile)profile=snap.profile;return true}
+  }catch(e){}
+  return false;
+}
+function aplicarLocal(table,op,payload,eqs){
+  const key=table==="configuracoes"?"config":table;
+  if(op==="insert"||op==="upsert"){
+    const rows=Array.isArray(payload)?payload:[payload];
+    if(key==="config"){D.config=rows[0]}
+    else if(Array.isArray(D[key]))rows.forEach(r=>{const i=D[key].findIndex(x=>x.id===r.id);if(i>=0)D[key][i]={...D[key][i],...r};else D[key].push(r)});
+  }else if(op==="update"){
+    if(Array.isArray(D[key]))D[key].forEach(r=>{if(Object.entries(eqs).every(([k,v])=>String(r[k])===String(v)))Object.assign(r,payload)});
+    if(key==="config"&&D.config)Object.assign(D.config,payload);
+  }else if(op==="delete"){
+    if(Array.isArray(D[key]))D[key]=D[key].filter(r=>!Object.entries(eqs).every(([k,v])=>String(r[k])===String(v)));
+    // cascade local aproximado ao excluir torneio/categoria
+    if(table==="torneios"&&eqs.id){const cats=D.categorias.filter(c=>c.torneio_id===eqs.id).map(c=>c.id);
+      D.categorias=D.categorias.filter(c=>c.torneio_id!==eqs.id);
+      D.times=D.times.filter(t=>!cats.includes(t.categoria_id));
+      D.partidas=D.partidas.filter(x=>!cats.includes(x.categoria_id));}
+    if(table==="categorias"&&eqs.id){D.times=D.times.filter(t=>t.categoria_id!==eqs.id);D.partidas=D.partidas.filter(x=>x.categoria_id!==eqs.id)}
+  }
+  salvarSnapshot();
+}
+function enfileirar(table,op,payload,eqs){
+  const q=fila();
+  // junta updates repetidos da mesma linha (ex.: placar) numa entrada só
+  if(op==="update"&&eqs.id){
+    const ex=q.find(x=>x.table===table&&x.op==="update"&&x.eqs.id===eqs.id);
+    if(ex){ex.payload={...ex.payload,...payload};ex.ts=Date.now();salvarFila(q);return}
+  }
+  q.push({id:uuid(),table,op,payload,eqs,ts:Date.now()});salvarFila(q);
+}
+async function sincronizarFila(){
+  if(syncingQueue||!navigator.onLine||IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE)return;
+  let q=fila();if(!q.length)return;
+  syncingQueue=true;let ok=0,falhas=0;
+  while(q.length&&navigator.onLine){
+    const item=q[0];let r;
+    try{
+      let b=rawFrom(item.table);
+      if(item.op==="insert")b=b.upsert(item.payload);
+      else if(item.op==="upsert")b=b.upsert(item.payload);
+      else if(item.op==="update")b=b.update(item.payload);
+      else if(item.op==="delete")b=b.delete();
+      for(const[k,v]of Object.entries(item.eqs||{}))b=b.eq(k,v);
+      r=await b;
+    }catch(e){r={error:e}}
+    if(r&&r.error){
+      if(/fetch|network|offline|failed/i.test(r.error.message||""))break; // sem rede de verdade: tenta depois
+      falhas++;console.warn("Sync descartou operação:",item.table,item.op,r.error.message);
+    }else ok++;
+    q.shift();salvarFila(q);
+  }
+  syncingQueue=false;
+  if(ok||falhas){toast("☁ Sincronização: "+ok+" alteração(ões) enviada(s)"+(falhas?", "+falhas+" descartada(s)":"")+" ✔");await refresh()}
+  atualizarBannerOffline();
+}
+function atualizarBannerOffline(){
+  const el=document.querySelector("#offlineBanner");if(!el)return;
+  const pend=fila().length;
+  if(!navigator.onLine||offlineMode||pend){
+    el.classList.remove("hidden");
+    el.innerHTML=(!navigator.onLine||offlineMode?"📴 <b>Você está offline.</b> O painel funciona com os dados salvos neste aparelho. ":"☁ ")+(pend?"<b>"+pend+" alteração(ões) aguardando sincronização</b> — enviam sozinhas quando a internet voltar. ":"")+(navigator.onLine&&pend?'<button class="btn sm" id="syncNowBtn" style="margin-left:8px">Sincronizar agora</button>':"");
+    const b=document.querySelector("#syncNowBtn");if(b)b.onclick=sincronizarFila;
+  }else el.classList.add("hidden");
+}
+window.addEventListener("online",()=>{offlineMode=false;atualizarBannerOffline();sincronizarFila();if(!IS_PONTUADOR_ROUTE&&user)refresh()});
+window.addEventListener("offline",()=>{offlineMode=true;atualizarBannerOffline()});
+setInterval(()=>{if(navigator.onLine&&fila().length)sincronizarFila()},15000);
+/* Intercepta escrita do painel: offline (ou erro de rede) aplica local + enfileira */
+sb.from=function(table){
+  const original=rawFrom(table);
+  const estado={op:null,payload:null,eqs:{},single:false,maybeSingle:false};
+  const proxy=new Proxy(original,{
+    get(alvo,prop){
+      if(prop==="then"){
+        return (resolve,reject)=>{
+          const concluirOffline=()=>{
+            if(!estado.op)return resolve({data:null,error:{message:"offline"}});
+            aplicarLocal(table,estado.op,estado.payload,estado.eqs);
+            enfileirar(table,estado.op,estado.payload,estado.eqs);
+            offlineMode=true;atualizarBannerOffline();
+            const rows=Array.isArray(estado.payload)?estado.payload:[estado.payload];
+            resolve({data:estado.single||estado.maybeSingle?rows[0]:rows,error:null});
+          };
+          if(!navigator.onLine)return concluirOffline();
+          return alvo.then(r=>{
+            if(r&&r.error&&estado.op&&/fetch|network|offline|failed/i.test(r.error.message||""))return concluirOffline();
+            if(estado.op&&!r.error)salvarSnapshot();
+            resolve(r);
+          },err=>{
+            if(estado.op&&/fetch|network|offline|failed/i.test(err?.message||""))return concluirOffline();
+            reject(err);
+          });
+        };
+      }
+      const valor=alvo[prop];
+      if(typeof valor!=="function")return valor;
+      return(...args)=>{
+        if(["insert","update","delete","upsert"].includes(prop)){
+          estado.op=prop;estado.payload=args[0]??null;
+          if((prop==="insert"||prop==="upsert")&&estado.payload){
+            (Array.isArray(estado.payload)?estado.payload:[estado.payload]).forEach(r=>{if(r&&typeof r==="object"&&!r.id&&table!=="configuracoes")r.id=uuid()});
+          }
+        }
+        if(prop==="eq")estado.eqs[args[0]]=args[1];
+        if(prop==="single")estado.single=true;
+        if(prop==="maybeSingle")estado.maybeSingle=true;
+        const retorno=valor.apply(alvo,args);
+        return retorno&&typeof retorno==="object"?proxy:retorno;
+      };
+    }
+  });
+  return proxy;
+};
+
 
 /* ---------- AUTH + LICENÇA ---------- */
 async function boot(){
@@ -298,8 +433,10 @@ $("#loginForm").addEventListener("submit",async e=>{
   user=data.user;$("#loginScreen").classList.add("hidden");await afterLogin();
 });
 async function afterLogin(){
-  const {data:p}=await sb.from("profiles").select("*").eq("id",user.id).maybeSingle();
-  profile=p||{id:user.id,nome:user.email,role:"organizador"};
+  let p=null;
+  try{const r=await sb.from("profiles").select("*").eq("id",user.id).maybeSingle();p=r.data}catch(e){}
+  if(!p)carregarSnapshot();
+  profile=p||profile||{id:user.id,nome:user.email,role:"organizador"};
   const ok=await checkLicence();
   if(ok)enterApp();else $("#licenceScreen").classList.remove("hidden");
 }
@@ -359,6 +496,7 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
 
 /* ---------- DADOS ---------- */
 async function loadAll(){
+  if(!navigator.onLine){offlineMode=true;carregarSnapshot();atualizarBannerOffline();return}
   migrationMissing=false;
   pontuadorMigrationMissing=false;
   const q=async(t,order)=>{let r=sb.from(t).select("*");if(order)r=r.order(order,{ascending:true});const{data,error}=await r;if(error){if(t==="configuracoes"||t==="pagamentos")migrationMissing=true;if(t==="juizes")pontuadorMigrationMissing=true;return t==="configuracoes"?null:[]}return data};
@@ -366,6 +504,7 @@ async function loadAll(){
     q("torneios","data"),q("categorias","created_at"),q("times","created_at"),q("partidas","ordem"),
     q("pagamentos","created_at"),q("configuracoes"),q("profiles","created_at"),q("juizes","created_at")]);
   D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:[],dispositivos:[],profiles:pro||[],juizes:jui||[]};
+  offlineMode=false;salvarSnapshot();atualizarBannerOffline();
   if(D.config?.organizacao)$("#brandName").textContent=D.config.organizacao;
   const badge=$("#licBadge");
   if(licenca?.vitalicia){badge.textContent="Licença vitalícia ✔";badge.className="badgeLic"}
@@ -385,7 +524,7 @@ async function enterApp(){
   $("#app").classList.remove("hidden");
   $("#tabs").innerHTML=TABS.map(([k,l])=>`<button class="tab" data-tab="${k}">${l}</button>`).join("");
   document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{tab=b.dataset.tab;render()}));
-  await loadAll();render();startRealtimeSync();
+  await loadAll();render();startRealtimeSync();sincronizarFila();
 }
 function render(preserveScroll){
   const scrollY=preserveScroll?window.scrollY:0;
@@ -393,7 +532,7 @@ function render(preserveScroll){
   const m=$("#main");
   const banner=migrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração no Supabase.</b> Abra o SQL Editor do projeto e rode o arquivo <code>migracao-paridade.sql</code> para liberar Configurações, Financeiro e os campos novos. O restante do painel já funciona.</div>`:"";
   const views={inicio:vInicio,torneios:vTorneiosArea,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,juizes:vJuizes,config:vConfig};
-  m.innerHTML=banner;(views[tab]||vInicio)(m);window.scrollTo(0,scrollY);
+  m.innerHTML=banner;(views[tab]||vInicio)(m);window.scrollTo(0,scrollY);atualizarBannerOffline();
 }
 async function refresh(){await loadAll();render()}
 
@@ -402,14 +541,14 @@ let realtimeChannel=null,painelPollTimer=null,syncingPartidas=false,pendingSync=
 const modalAberto=()=>$("#modalBack").classList.contains("open");
 const assinaturaPartidas=rows=>JSON.stringify((rows||[]).map(p=>[p.id,p.categoria_id,p.fase,p.grupo,p.rodada,p.ordem,p.quadra,p.time1_id,p.time2_id,p.sets_time1,p.sets_time2,p.pontos_time1,p.pontos_time2,p.vencedor_id,p.status,p.final_3_sets,JSON.stringify(p.historico_sets||[])]));
 async function syncPartidas(){
-  if(IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE||!user)return;
+  if(IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE||!user||!navigator.onLine)return;
   if(modalAberto()){pendingSync=true;return}
   if(syncingPartidas){pendingSync=true;return}
   syncingPartidas=true;
   try{
     const{data,error}=await sb.from("partidas").select("*").order("ordem",{ascending:true});
     if(!error&&data&&assinaturaPartidas(data)!==assinaturaPartidas(D.partidas)){
-      D.partidas=data;
+      D.partidas=data;salvarSnapshot();
       // Re-renderiza só as telas de placar/fila, preservando aba, filtros e rolagem.
       if(["inicio","chaveamento","classificacao"].includes(tab)&&!modalAberto())render(true);
     }
@@ -1631,6 +1770,24 @@ function bindPontInstall(){
   const b=$("#pontInstallBtn");if(!b)return;
   b.onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;b.classList.add("hidden")}};
 }
+
+function pontSemInternet(){
+  document.title="Pontuador — sem internet";
+  $("#pontuadorApp").classList.remove("hidden");
+  $("#pontMain").innerHTML=`
+    <div class="pontHead"><span class="selo"><span>JUIZ / MARCADOR</span></span>
+      <h1>Pontuador<span class="o">Vôlei de Areia</span></h1></div>
+    <div class="pontCard" style="text-align:center">
+      <div style="font-size:56px">📴</div>
+      <h2 style="text-transform:uppercase;font-size:30px;margin:8px 0">Sem internet</h2>
+      <p style="color:#cbd5e1;font-weight:600">O Pontuador precisa de internet nos dois aparelhos (painel e celular do juiz) para o placar sincronizar em tempo real. Sem internet, marque o placar direto no painel do organizador, que funciona offline.</p>
+      <p class="pontSync">⏳ Assim que a internet voltar, esta tela se reconecta sozinha.</p>
+      <button class="btn" id="pontRetry" style="width:100%;min-height:58px;margin-top:12px">Tentar de novo</button>
+    </div>`;
+  const b=$("#pontRetry");if(b)b.onclick=()=>{if(navigator.onLine)bootPontuador();else toast("Ainda sem internet.",true)};
+}
+window.addEventListener("online",()=>{if(IS_PONTUADOR_ROUTE)bootPontuador()});
+window.addEventListener("offline",()=>{if(IS_PONTUADOR_ROUTE){pontStopPoll();pontSemInternet()}});
 function pontPinScreen(msg){
   document.title="Pontuador — Torneios Vôlei de Areia";
   $("#pontuadorApp").classList.remove("hidden");
@@ -1671,6 +1828,7 @@ function pontPinScreen(msg){
   });
 }
 async function pontLoad(){
+  if(!navigator.onLine){pontStopPoll();pontSemInternet();return}
   if(pont.trocando)return; // nao re-renderiza no meio da troca de quadra
   const{data:juiz,error}=await sbPont.from("juizes").select("*").eq("id",pont.juiz.id).eq("ativo",true).maybeSingle();
   if(error||!juiz){
@@ -1807,6 +1965,7 @@ async function pontFinalizar(vencedorForcado){
   }
 }
 async function pontSave(finalizar,vencedor){
+  if(!navigator.onLine){toast("Sem internet: o Pontuador não marca pontos offline. Marque no painel do organizador.",true);pontSemInternet();return false}
   if(pont.saving&&!finalizar){pont.pending=true;return true}
   pont.saving=true;
   const msg=$("#pontSyncMsg");if(msg)msg.textContent="💾 Salvando placar…";
@@ -1855,6 +2014,7 @@ function pontLogout(){
 }
 async function bootPontuador(){
   pontManifest();
+  if(!navigator.onLine){pontSemInternet();return}
   $("#pontuadorApp").classList.remove("hidden");
   const pinSalvo=localStorage.getItem("trn_pont_pin");
   if(pinSalvo&&/^\d{4}$/.test(pinSalvo)){

@@ -102,8 +102,8 @@ tr:last-child td{border-bottom:none}
 .tableWrap{overflow-x:auto;border:1px solid var(--line);border-radius:9px}
 .match{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:9px;padding:14px 16px;margin-bottom:10px}
 .match.live{border-left-color:var(--bad)} .match.done{border-left-color:var(--ok)}
-.match .t{font-weight:800;font-size:16px}.match .t.r{text-align:right}
-.match .score{font-family:"Barlow Condensed";font-size:34px;font-weight:700;color:var(--navy);text-align:center;min-width:86px}
+.match .t{font-weight:800;font-size:17px}.match .t.r{text-align:right}
+.match .score{font-family:"Barlow Condensed";font-size:56px;line-height:.95;font-weight:700;color:var(--navy);text-align:center;min-width:110px}.match.live .score{color:var(--bad)}
 .match .meta{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
 .winner{color:var(--ok)}
 .faseTitle{font-size:27px;text-transform:uppercase;color:var(--navy);margin:22px 0 10px;display:flex;align-items:center;gap:10px}
@@ -504,26 +504,35 @@ async function apagarTorneioDemo(){
     if(btn){btn.disabled=false;btn.textContent="🗑 Apagar torneio demo"}
   }
 }
+const isFinalPartida=p=>/^final$/i.test((p?.fase||"").trim());
+function final3Sets(p){if(!p)return false;if(p.final_3_sets!=null)return !!p.final_3_sets;try{return localStorage.getItem("trn_final_3sets_"+p.id)==="1"}catch(e){return false}}
+/* Regra: sempre 1 set. Só a Final pode virar melhor de 3 (2 sets p/ vencer), se habilitado na partida. */
+function setsParaVencerPartida(p){return isFinalPartida(p)&&final3Sets(p)?2:1}
 function matchHTML(p,actions){
   const done=p.status==="finalizada",live=p.status==="ao_vivo";
   const juizPin=(D.juizes||[]).find(j=>j.ativo&&j.partida_id===p.id);
   const sets=(p.historico_sets||[]).map(s=>s.wo?"WO":s.t1+"×"+s.t2).join(" · ");
+  const ultimoSet=(p.historico_sets||[]).filter(x=>!x.wo).slice(-1)[0];
+  const pts1=live?(p.pontos_time1||0):done?(ultimoSet?ultimoSet.t1:(p.pontos_time1||0)):null;
+  const pts2=live?(p.pontos_time2||0):done?(ultimoSet?ultimoSet.t2:(p.pontos_time2||0)):null;
   return `<div class="match ${live?"live":done?"done":""}">
     <div class="t ${p.vencedor_id&&p.vencedor_id===p.time1_id?"winner":""}">${esc(timeNome(p.time1_id))}</div>
-    <div class="score">${done||live||p.sets_time1||p.sets_time2?`${p.sets_time1||0} × ${p.sets_time2||0}`:"×"}</div>
+    <div class="score">${pts1==null?"×":pts1+" × "+pts2}</div>
     <div class="t r ${p.vencedor_id&&p.vencedor_id===p.time2_id?"winner":""}">${esc(timeNome(p.time2_id))}</div>
     <div class="meta">
       <span class="pill ${live?"live":done?"ok":""}">${live?"● Ao vivo":done?"Finalizada":"Aguardando"}</span>
       <span class="pill">${esc(catById(p.categoria_id)?.nome||"")}</span>
       <span class="pill orange">${esc(p.fase||"")}${p.grupo?" · "+esc(p.grupo):""}</span>
       ${p.quadra?`<span class="pill">🏐 ${esc(p.quadra)}</span>`:""}
-      ${live?`<span class="mut">Set atual: <b>${p.pontos_time1||0} × ${p.pontos_time2||0}</b></span>`:""}
+      ${isFinalPartida(p)?`<span class="pill ${final3Sets(p)?"orange":""}">${final3Sets(p)?"Final · 3 Sets":"Final · 1 set"}</span>`:""}
+      ${(p.sets_time1||p.sets_time2)?`<span class="mut">Sets <b>${p.sets_time1||0} × ${p.sets_time2||0}</b></span>`:""}
       ${sets?`<span class="mut">${esc(sets)}</span>`:""}
       ${actions&&juizPin?`<span class="pill orange">📱 PIN ${esc(juizPin.pin)} · ${esc(juizPin.nome)}</span>`:""}
       ${actions?`<span style="flex:1"></span>
         ${!done&&p.time1_id&&p.time2_id?`<button class="btn sm" data-placar="${p.id}">Placar</button>
         <button class="btn sm ghost" data-chamar="${p.id}">Chamar p/ quadra</button>
-        <button class="btn sm navy" data-pin-partida="${p.id}">📱 Gerar PIN do pontuador</button>`:""}
+        <button class="btn sm navy" data-pin-partida="${p.id}">📱 Gerar PIN do pontuador</button>
+        ${isFinalPartida(p)?`<button class="btn sm ${final3Sets(p)?"":"ghost"}" data-final3="${p.id}" title="Se os times quiserem, a final pode ser melhor de 3 sets">${final3Sets(p)?"✔ 3 Sets (melhor de 3)":"Habilitar 3 Sets"}</button>`:""}`:""}
         ${done?`<button class="btn sm ghost" data-limpar="${p.id}">Limpar resultado</button>`:""}`:""}
     </div></div>`;
 }
@@ -532,6 +541,24 @@ function bindMatchButtons(root){
   root.querySelectorAll("[data-chamar]").forEach(b=>b.onclick=()=>chamarQuadra(b.dataset.chamar));
   root.querySelectorAll("[data-limpar]").forEach(b=>b.onclick=()=>limparResultado(b.dataset.limpar));
   root.querySelectorAll("[data-pin-partida]").forEach(b=>b.onclick=()=>gerarPinPartida(b.dataset.pinPartida));
+  root.querySelectorAll("[data-final3]").forEach(b=>b.onclick=()=>toggleFinal3Sets(b.dataset.final3));
+}
+async function toggleFinal3Sets(id){
+  const p=D.partidas.find(x=>x.id===id);if(!p||!isFinalPartida(p))return;
+  if(p.status==="finalizada"){toast("A final já foi finalizada.",true);return}
+  const novo=!final3Sets(p);
+  if(!confirm(novo?"Habilitar 3 Sets na Final (melhor de 3 — vence quem fizer 2 sets)?":"Voltar a Final para 1 set só?"))return;
+  let r=await sb.from("partidas").update({final_3_sets:novo}).eq("id",id);
+  if(r.error&&/column|schema/i.test(r.error.message||"")){
+    try{localStorage.setItem("trn_final_3sets_"+id,novo?"1":"0")}catch(e){}
+    p.final_3_sets=novo;
+    toast("Final em "+(novo?"3 Sets":"1 set")+" neste aparelho ✔ Rode migracao-final-3sets.sql no Supabase para valer no Pontuador também.",true);
+    render();return;
+  }
+  if(r.error){toast(r.error.message,true);return}
+  try{localStorage.setItem("trn_final_3sets_"+id,novo?"1":"0")}catch(e){}
+  toast(novo?"Final habilitada para 3 Sets ✔":"Final voltou para 1 set ✔");
+  await refresh();
 }
 async function copiarTexto(txt,msg){
   try{await navigator.clipboard.writeText(txt);toast(msg||"Copiado ✔")}catch(e){toast(txt)}
@@ -606,8 +633,9 @@ function torneioModal(t){
     if(!payload.nome)throw new Error("Informe o nome do torneio.");
     const saved=await saveRow("torneios",payload,t?.id,["nome","data","local","status"]);
     if(!t&&saved?.id){
-      const cats=["Masculino","Feminino","Misto","Master"].map(nome=>({torneio_id:saved.id,nome,vagas:16,valor:0,formato:"grupos",grupos:0,classificados_por_grupo:2}));
-      const {error}=await sb.from("categorias").insert(cats);
+      const cats=["Masculino","Feminino","Misto","Master"].map(nome=>({torneio_id:saved.id,nome,vagas:16,valor:0,formato:"grupos",grupos:0,classificados_por_grupo:2,sets_para_vencer:1,pontos_por_set:21}));
+      let {error}=await sb.from("categorias").insert(cats);
+      if(error&&/column|schema/i.test(error.message||"")){({error}=await sb.from("categorias").insert(cats.map(({sets_para_vencer,pontos_por_set,...rest})=>rest)))}
       if(error)toast("Torneio criado, mas as categorias automáticas falharam: "+error.message,true);
       else toast("Torneio criado com Masculino, Feminino, Misto e Master ✔");
     }else toast("Torneio salvo ✔");
@@ -622,7 +650,7 @@ function vCategorias(m){
   D.categorias.length?`<div class="grid g2">${D.categorias.map(c=>{const times=D.times.filter(t=>t.categoria_id===c.id);const conf=times.filter(t=>t.status==="confirmado").length;
     return `<div class="card"><div class="row"><h3>${esc(c.nome)}</h3><span style="flex:1"></span><span class="pill">${esc(torById(c.torneio_id)?.nome||"")}</span></div>
     <p class="mut" style="margin:8px 0">${esc(FORMATO[c.formato]||c.formato)} · ${conf}/${c.vagas||"∞"} vagas confirmadas · ${money(c.valor)}<br>
-    Sets: melhor de ${(c.sets_para_vencer||1)*2-1} (${c.sets_para_vencer||1} p/ vencer) · ${c.pontos_por_set||21} pontos/set${c.quadras?" · "+esc(c.quadras):""}
+    1 set por jogo (Final pode habilitar 3 Sets) · ${c.pontos_por_set||21} pontos/set${c.quadras?" · "+esc(c.quadras):""}
     ${c.prazo_inscricao?"<br>Prazo de inscrição: "+fmtDT(c.prazo_inscricao):""}</p>
     <div class="row"><button class="btn sm ghost" data-edit-c="${c.id}">Editar</button><button class="btn sm danger" data-del-c="${c.id}">Excluir</button></div></div>`}).join("")}</div>`
   :`<div class="empty"><b>Nenhuma categoria</b>Clique em “+ Nova categoria”.</div>`}`;
@@ -637,7 +665,7 @@ function categoriaModal(c){
     ${fld("Vagas","vagas",c?.vagas??16,"number")}${fld("Valor da inscrição (R$)","valor",c?.valor??0,"number")}
     ${selFld("Formato","formato",c?.formato||"grupos",Object.entries(FORMATO))}
     ${fld("Prazo de inscrição","prazo_inscricao",c?.prazo_inscricao?c.prazo_inscricao.slice(0,16):"","datetime-local")}
-    ${fld("Sets para vencer","sets_para_vencer",c?.sets_para_vencer??1,"number")}
+    <div><label>Sets</label><div class="mut" style="padding:10px 0">Sempre <b>1 set</b> · na Final dá para habilitar <b>3 Sets</b> no chaveamento</div></div>
     ${fld("Pontos por set","pontos_por_set",c?.pontos_por_set??21,"number")}
     ${fld("Quadras (separadas por vírgula)","quadras",c?.quadras||"Quadra 1")}
     ${fld("Nº de grupos (0 = automático, grupos de 4)","grupos",c?.grupos??0,"number")}
@@ -648,7 +676,7 @@ function categoriaModal(c){
   async fd=>{
     const payload={torneio_id:fd.get("torneio_id"),nome:fd.get("nome").trim(),vagas:numOrNull(fd.get("vagas")),valor:numOrNull(fd.get("valor"))||0,
       formato:fd.get("formato"),prazo_inscricao:fd.get("prazo_inscricao")?new Date(fd.get("prazo_inscricao")).toISOString():null,
-      sets_para_vencer:numOrNull(fd.get("sets_para_vencer"))||1,pontos_por_set:numOrNull(fd.get("pontos_por_set"))||21,
+      sets_para_vencer:1,pontos_por_set:numOrNull(fd.get("pontos_por_set"))||21,
       quadras:fd.get("quadras").trim()||null,grupos:numOrNull(fd.get("grupos"))||0,classificados_por_grupo:numOrNull(fd.get("classificados_por_grupo"))||2,
       chave_pix:fd.get("chave_pix").trim()||null,instrucoes:fd.get("instrucoes").trim()||null,aceita_cartao:fd.get("aceita_cartao")==="on"};
     if(!payload.nome)throw new Error("Informe o nome da categoria.");
@@ -990,14 +1018,14 @@ async function limparResultado(id){
 let placarState=null;
 function openPlacar(id){
   const p=D.partidas.find(x=>x.id===id);const cat=catById(p.categoria_id);
-  placarState={id,cat,sets1:p.sets_time1||0,sets2:p.sets_time2||0,pts1:p.pontos_time1||0,pts2:p.pontos_time2||0,
+  placarState={id,cat,partida:p,sets1:p.sets_time1||0,sets2:p.sets_time2||0,pts1:p.pontos_time1||0,pts2:p.pontos_time2||0,
     hist:Array.isArray(p.historico_sets)?[...p.historico_sets]:[],time1:p.time1_id,time2:p.time2_id};
   drawPlacar();
 }
 function drawPlacar(){
-  const s=placarState;const alvo=s.cat?.sets_para_vencer||1;
+  const s=placarState;const alvo=setsParaVencerPartida(s.partida);
   openModal("Placar — "+(s.cat?.nome||""),`
-  <p class="mut" style="text-align:center;margin-bottom:14px">Melhor de ${alvo*2-1} · ${s.cat?.pontos_por_set||21} pontos por set · Sets: <b>${s.sets1} × ${s.sets2}</b>${s.hist.length?" · "+esc(s.hist.map(h=>h.wo?"WO":h.t1+"×"+h.t2).join(" · ")):""}</p>
+  <p class="mut" style="text-align:center;margin-bottom:14px">${alvo===2?"Final · 3 Sets (melhor de 3)":"1 set"} · ${s.cat?.pontos_por_set||21} pontos por set · Sets: <b>${s.sets1} × ${s.sets2}</b>${s.hist.length?" · "+esc(s.hist.map(h=>h.wo?"WO":h.t1+"×"+h.t2).join(" · ")):""}</p>
   <div class="scoreBoard">
     <div><div class="nm">${esc(timeNome(s.time1))}</div><div class="pts">${s.pts1}</div>
       <div class="pm"><button type="button" class="minus" data-pm="1,-1">−</button><button type="button" data-pm="1,1">+</button></div></div>
@@ -1389,7 +1417,7 @@ function pontWaiting(msg){
 }
 function pontDraw(){
   const p=pont.partida,cat=pont.cat;
-  const alvo=cat?.sets_para_vencer||1;
+  const alvo=setsParaVencerPartida(p);
   const hist=pont.hist.map(h=>h.wo?"WO":h.t1+"×"+h.t2).join(" · ");
   const team=(lado,time,sets,pts,posicao)=>`
     <div class="pontTeam ${lado===2?"b":""}">
@@ -1409,7 +1437,7 @@ function pontDraw(){
       <span class="pill orange">${esc(cat?.nome||"Categoria")}</span>
       <span class="pill">${esc(p.fase||"")}${p.grupo?" · "+esc(p.grupo):""}</span>
       ${p.quadra?`<span class="pill">📍 ${esc(p.quadra)}</span>`:""}
-      <span class="pill">Melhor de ${alvo*2-1} · ${cat?.pontos_por_set||21} pts/set</span>
+      <span class="pill">${alvo===2?"Final · 3 Sets (melhor de 3)":"1 set"} · ${cat?.pontos_por_set||21} pts/set</span>
       ${pont.finalizada?`<span class="pill" style="background:var(--ok)">✔ Finalizada</span>`:`<span class="pill" style="background:var(--bad)">● Ao vivo</span>`}
     </div>
     <div class="pontGrid">
@@ -1445,7 +1473,7 @@ function pontDraw(){
   const fs=$("#pontFecharSet");if(fs)fs.onclick=()=>pontFecharSet(false);
   const fin=$("#pontFinalizar");if(fin)fin.onclick=()=>{
     if(pont.pts1!==pont.pts2&&(pont.pts1>0||pont.pts2>0)){
-      if(confirm("O set atual está "+pont.pts1+" × "+pont.pts2+". Fechar esse set e finalizar a partida?"))pontFecharSet(true);
+      if(confirm("O placar está "+pont.pts1+" × "+pont.pts2+". Fechar esse set e finalizar a partida?"))pontFecharSet(true);
       return;
     }
     if(pont.sets1===pont.sets2){toast("Sets empatados — feche um set para definir o vencedor.",true);return}
@@ -1455,7 +1483,7 @@ function pontDraw(){
   const wo2=$("#pontWo2");if(wo2)wo2.onclick=()=>{if(confirm("WO de "+pont.time2.nome+"? O outro time vence.")){pont.hist.push({wo:true});pont.sets1=alvo;pont.pts1=0;pont.pts2=0;pontFinalizar(pont.time1.id)}};
 }
 function pontFecharSet(finalizarDepois){
-  const alvo=pont.cat?.sets_para_vencer||1;
+  const alvo=setsParaVencerPartida(pont.partida);
   if(pont.pts1===pont.pts2){toast("Set empatado — alguém precisa estar na frente para fechar.",true);return}
   pont.hist.push({t1:pont.pts1,t2:pont.pts2});
   if(pont.pts1>pont.pts2)pont.sets1++;else pont.sets2++;

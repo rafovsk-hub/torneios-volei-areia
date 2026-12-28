@@ -5,8 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Torneios de Vôlei de Areia — Painel do Organizador</title>
 <meta name="theme-color" content="#0b2440">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+/* PWA independente por rota: manifest/titulo/icone certos antes do install prompt */
+(function(){var path=location.pathname,app=/\/pontuador\/?$/.test(path)||location.hash==="#pontuador"?"pontuador":(/\/admin\/?$/.test(path)||location.hash==="#admin"?"admin":"painel");
+var cfg={painel:{m:"/manifest-painel.webmanifest",t:"Torneios de Vôlei de Areia — Painel do Organizador",s:"Torneios",c:"#0b2440",i:"/icons/icon-painel-192.png"},
+admin:{m:"/manifest-admin.webmanifest",t:"Admin Licenças — Torneios",s:"Licenças",c:"#14141c",i:"/icons/icon-admin-192.png"},
+pontuador:{m:"/manifest-pontuador.webmanifest",t:"Pontuador — Torneios Vôlei de Areia",s:"Pontuador",c:"#f97316",i:"/icons/icon-pontuador-192.png"}}[app];
+document.title=cfg.t;window.__PWA_APP=app;
+function tag(n,a){var e=document.createElement(n);for(var k in a)e.setAttribute(k,a[k]);document.head.appendChild(e)}
+tag("link",{rel:"manifest",href:cfg.m});tag("link",{rel:"icon",href:cfg.i,type:"image/png"});
+tag("link",{rel:"apple-touch-icon",href:cfg.i});
+tag("meta",{name:"apple-mobile-web-app-title",content:cfg.s});
+var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.setAttribute("content",cfg.c);})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1200,15 +1214,7 @@ function vJuizes(m){
 /* ---------- PONTUADOR (/pontuador, juiz no celular) ---------- */
 let pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,
   sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false};
-function pontManifest(){
-  try{
-    const man={name:"Pontuador — Torneios Vôlei de Areia",short_name:"Pontuador",start_url:"/pontuador",scope:"/",
-      display:"standalone",background_color:"#0b2440",theme_color:"#0b2440",
-      icons:[{src:location.origin+"/icons/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]};
-    const link=document.querySelector('link[rel="manifest"]');
-    if(link)link.href="data:application/manifest+json,"+encodeURIComponent(JSON.stringify(man));
-  }catch(e){}
-}
+function pontManifest(){/* manifest proprio definido no <head> por rota */}
 function pontInstallHTML(){
   return `<button class="btn navy ${deferredInstall?"":"hidden"}" id="pontInstallBtn" style="width:100%;min-height:52px;margin-top:12px">⬇ Instalar aplicativo do pontuador</button>
   <p class="pontSync">Para instalar: toque em “Instalar” quando aparecer, ou no menu do navegador escolha <b>Adicionar à tela inicial</b>. O ícone abre direto nesta tela do PIN.</p>`;

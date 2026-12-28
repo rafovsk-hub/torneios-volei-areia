@@ -34,3 +34,9 @@ Versão portada igual ao painel original: login fotográfico, Início, Torneios,
 Antes de usar, rodar `migracao-paridade.sql` no SQL Editor do Supabase.
 Licença: conferência na tabela do Supabase + aparelho; sem servidor próprio não há token assinado — para vender a terceiros, validar no servidor depois.
 
+
+## PWAs independentes por link
+- `/` Painel Torneios (manifest-painel.webmanifest)
+- `/admin` Admin Licenças (manifest-admin.webmanifest)
+- `/pontuador` Pontuador (manifest-pontuador.webmanifest)
+Cada um com id, nome, start_url/scope, ícone e cache próprios; instala separado no aparelho. Ícones PNG servidos pelo worker.js (base64), padrão Enzzo.

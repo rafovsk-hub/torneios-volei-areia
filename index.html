@@ -141,10 +141,9 @@ html,body{overflow-x:hidden;max-width:100%}
 .pontMeta{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:12px}
 .pontMeta .pill{background:rgba(255,255,255,.12);color:#fff}
 .pontMeta .pill.orange{background:var(--orange)}
-.pontGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;perspective:900px}
-.pontGrid.trocando{animation:pontFlip .45s ease}
-@keyframes pontFlip{0%{transform:rotateY(0);opacity:1}45%{transform:rotateY(88deg);opacity:.35}55%{transform:rotateY(-88deg);opacity:.35}100%{transform:rotateY(0);opacity:1}}
-@media(prefers-reduced-motion:reduce){.pontGrid.trocando{animation:none}}
+.pontGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;transition:opacity .18s ease,transform .18s ease}
+.pontGrid.trocaOculta{opacity:0;transform:translateY(6px) scale(.985);pointer-events:none}
+@media(prefers-reduced-motion:reduce){.pontGrid{transition:none}}
 .pontTeam{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-top:6px solid var(--orange);border-radius:14px;padding:14px 8px;text-align:center;min-width:0}
 .pontTeam.b{border-top-color:#38bdf8}
 .pontTeam .lado{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8}
@@ -159,6 +158,7 @@ html,body{overflow-x:hidden;max-width:100%}
 .pontBtns button:disabled{opacity:.4}
 .pontTroca{width:100%;min-height:60px;margin-top:12px;border:2px dashed rgba(255,255,255,.4);background:rgba(255,255,255,.08);color:#fff;border-radius:12px;font-weight:900;font-size:17px;cursor:pointer;touch-action:manipulation}
 .pontTroca:active{transform:scale(.98);background:rgba(249,115,22,.35)}
+.pontTroca:disabled{opacity:.55;cursor:wait}
 .pontActions{display:grid;gap:10px;margin-top:12px}
 .pontActions .btn{min-height:60px;font-size:16px;border-radius:12px;width:100%}
 .pontSync{text-align:center;color:#cbd5e1;font-size:13px;font-weight:700;margin-top:12px}
@@ -1342,19 +1342,33 @@ let pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,
 function pontManifest(){/* manifest proprio definido no <head> por rota */}
 function pontLadoKey(id){return "trn_pont_lado_"+id}
 function pontCarregarLado(){try{pont.invertido=!!pont.partida&&localStorage.getItem(pontLadoKey(pont.partida.id))==="invertido"}catch(e){pont.invertido=false}}
-function pontTrocarQuadra(){
+async function pontTrocarQuadra(){
   if(!pont.partida||pont.trocando)return;
   pont.trocando=true;
+  const btn=document.querySelector("#pontTroca");
+  if(btn){btn.disabled=true;btn.textContent="🔄 Trocando de quadra…"}
+  const reduzido=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const grid=document.querySelector(".pontGrid");
-  const aplicar=()=>{
-    pont.invertido=!pont.invertido;
-    try{localStorage.setItem(pontLadoKey(pont.partida.id),pont.invertido?"invertido":"normal")}catch(e){}
-    pontDraw();
-    const g=document.querySelector(".pontGrid");if(g)g.classList.add("trocando");
-    setTimeout(()=>{pont.trocando=false;const g2=document.querySelector(".pontGrid");if(g2)g2.classList.remove("trocando")},480);
-    toast("🔄 Troca de quadra — placares invertidos de lado ✔");
-  };
-  if(grid&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){grid.classList.add("trocando");setTimeout(aplicar,200)}else aplicar();
+  if(grid&&!reduzido){
+    grid.classList.add("trocaOculta");
+    await new Promise(r=>setTimeout(r,190));
+  }
+  // Troca unica de lado (polling esta pausado enquanto pont.trocando)
+  pont.invertido=!pont.invertido;
+  try{localStorage.setItem(pontLadoKey(pont.partida.id),pont.invertido?"invertido":"normal")}catch(e){}
+  pontDraw();
+  const novoGrid=document.querySelector(".pontGrid");
+  if(novoGrid&&!reduzido){
+    novoGrid.classList.add("trocaOculta");
+    // forca o navegador a registrar o estado inicial antes de revelar (uma transicao so)
+    void novoGrid.offsetWidth;
+    requestAnimationFrame(()=>novoGrid.classList.remove("trocaOculta"));
+    await new Promise(r=>setTimeout(r,200));
+  }
+  pont.trocando=false;
+  const btn2=document.querySelector("#pontTroca");
+  if(btn2){btn2.disabled=false;btn2.textContent="🔄 Troca de Quadra"}
+  toast("🔄 Troca de quadra — placares invertidos de lado ✔");
 }
 function pontInstallHTML(){
   return `<button class="btn navy ${deferredInstall?"":"hidden"}" id="pontInstallBtn" style="width:100%;min-height:56px;margin-top:12px">⬇ Instalar aplicativo do pontuador</button>
@@ -1404,6 +1418,7 @@ function pontPinScreen(msg){
   });
 }
 async function pontLoad(){
+  if(pont.trocando)return; // nao re-renderiza no meio da troca de quadra
   const{data:juiz,error}=await sbPont.from("juizes").select("*").eq("id",pont.juiz.id).eq("ativo",true).maybeSingle();
   if(error||!juiz){
     pontStopPoll();localStorage.removeItem("trn_pont_pin");pont.juiz=null;
@@ -1477,7 +1492,7 @@ function pontDraw(){
     <div class="pontGrid">
       ${pont.invertido?team(2,pont.time2,pont.sets2,pont.pts2,"◀ Lado esquerdo")+team(1,pont.time1,pont.sets1,pont.pts1,"Lado direito ▶"):team(1,pont.time1,pont.sets1,pont.pts1,"◀ Lado esquerdo")+team(2,pont.time2,pont.sets2,pont.pts2,"Lado direito ▶")}
     </div>
-    <button type="button" class="pontTroca" id="pontTroca">🔄 Troca de Quadra</button>
+    <button type="button" class="pontTroca" id="pontTroca" ${pont.trocando?"disabled":""}>${pont.trocando?"🔄 Trocando de quadra…":"🔄 Troca de Quadra"}</button>
     ${hist?`<p class="pontSync">Sets anteriores: <b>${esc(hist)}</b></p>`:""}
     ${pont.finalizada?`
       <div class="pontCard" style="text-align:center;margin-top:14px">
@@ -1577,7 +1592,7 @@ async function pontAvancarVencedor(vencedor){
 }
 function pontStartPoll(){
   pontStopPoll();
-  pont.pollTimer=setInterval(()=>{if(!pont.saving)pontLoad()},5000);
+  pont.pollTimer=setInterval(()=>{if(!pont.saving&&!pont.trocando)pontLoad()},5000);
 }
 function pontStopPoll(){if(pont.pollTimer){clearInterval(pont.pollTimer);pont.pollTimer=null}}
 function pontLogout(){

@@ -270,8 +270,9 @@ const fmtDT=d=>d?new Date(d).toLocaleString("pt-BR",{day:"2-digit",month:"2-digi
 const FORMATO={grupos:"Grupos + mata-mata",resenha_amigos:"Resenha Amigos (individual, duplas rotativas)",eliminatoria:"Eliminatória simples",todos_contra_todos:"Todos contra todos",dupla:"Dupla eliminatória"};
 const STATUS_TIME={pendente:"Pendente",confirmado:"Confirmado",espera:"Lista de espera",cancelado:"Cancelado"};
 let user=null,profile=null,licenca=null,migrationMissing=false,adminUser=null;
-let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],config:null,licencas:[],dispositivos:[],profiles:[],juizes:[]};
-let pontuadorMigrationMissing=false;
+let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],financeiroLancamentos:[],config:null,licencas:[],dispositivos:[],profiles:[],juizes:[]};
+let pontuadorMigrationMissing=false,financeiroMigrationMissing=false;
+let fFinTorneio="",fFinTipo="",fFinForma="",fFinStatus="",fFinBusca="";
 let tab="inicio",torneioSub="torneios",fTorneio="",fCategoria="",fStatus="",selCatSorteio="",selCatChave="",selCatClass="",preview=null;
 const TABS=[["inicio","Início"],["torneios","Torneios"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["juizes","Juízes / Marcador"],["config","Configurações"]];
 function toast(msg,err){const t=document.createElement("div");t.className="toast"+(err?" errT":"");t.textContent=msg;$("#toasts").appendChild(t);setTimeout(()=>t.remove(),4200)}
@@ -306,7 +307,7 @@ function carregarSnapshot(){
   return false;
 }
 function aplicarLocal(table,op,payload,eqs){
-  const key=table==="configuracoes"?"config":table;
+  const key=table==="configuracoes"?"config":table==="financeiro_lancamentos"?"financeiroLancamentos":table;
   if(op==="insert"||op==="upsert"){
     const rows=Array.isArray(payload)?payload:[payload];
     if(key==="config"){D.config=rows[0]}
@@ -320,7 +321,8 @@ function aplicarLocal(table,op,payload,eqs){
     if(table==="torneios"&&eqs.id){const cats=D.categorias.filter(c=>c.torneio_id===eqs.id).map(c=>c.id);
       D.categorias=D.categorias.filter(c=>c.torneio_id!==eqs.id);
       D.times=D.times.filter(t=>!cats.includes(t.categoria_id));
-      D.partidas=D.partidas.filter(x=>!cats.includes(x.categoria_id));}
+      D.partidas=D.partidas.filter(x=>!cats.includes(x.categoria_id));
+      (D.financeiroLancamentos||[]).forEach(l=>{if(l.torneio_id===eqs.id)l.torneio_id=null});}
     if(table==="categorias"&&eqs.id){D.times=D.times.filter(t=>t.categoria_id!==eqs.id);D.partidas=D.partidas.filter(x=>x.categoria_id!==eqs.id)}
   }
   salvarSnapshot();
@@ -498,12 +500,12 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
 async function loadAll(){
   if(!navigator.onLine){offlineMode=true;carregarSnapshot();atualizarBannerOffline();return}
   migrationMissing=false;
-  pontuadorMigrationMissing=false;
-  const q=async(t,order)=>{let r=sb.from(t).select("*");if(order)r=r.order(order,{ascending:true});const{data,error}=await r;if(error){if(t==="configuracoes"||t==="pagamentos")migrationMissing=true;if(t==="juizes")pontuadorMigrationMissing=true;return t==="configuracoes"?null:[]}return data};
-  const [tor,cat,tim,par,pag,cfg,pro,jui]=await Promise.all([
+  pontuadorMigrationMissing=false;financeiroMigrationMissing=false;
+  const q=async(t,order)=>{let r=sb.from(t).select("*");if(order)r=r.order(order,{ascending:true});const{data,error}=await r;if(error){if(t==="configuracoes"||t==="pagamentos")migrationMissing=true;if(t==="juizes")pontuadorMigrationMissing=true;if(t==="financeiro_lancamentos")financeiroMigrationMissing=true;return t==="configuracoes"?null:[]}return data};
+  const [tor,cat,tim,par,pag,fin,cfg,pro,jui]=await Promise.all([
     q("torneios","data"),q("categorias","created_at"),q("times","created_at"),q("partidas","ordem"),
-    q("pagamentos","created_at"),q("configuracoes"),q("profiles","created_at"),q("juizes","created_at")]);
-  D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:[],dispositivos:[],profiles:pro||[],juizes:jui||[]};
+    q("pagamentos","created_at"),q("financeiro_lancamentos","data"),q("configuracoes"),q("profiles","created_at"),q("juizes","created_at")]);
+  D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],financeiroLancamentos:fin||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:[],dispositivos:[],profiles:pro||[],juizes:jui||[]};
   offlineMode=false;salvarSnapshot();atualizarBannerOffline();
   if(D.config?.organizacao)$("#brandName").textContent=D.config.organizacao;
   const badge=$("#licBadge");
@@ -1530,33 +1532,129 @@ function vClassificacao(m){
 }
 
 /* ---------- FINANCEIRO ---------- */
+const FIN_FORMA={dinheiro:"Dinheiro",pix:"Pix",cartao:"Cartão",transferencia:"Transferência",outro:"Outro"};
+const FIN_CATEGORIAS=["Inscrições","Patrocínio","Premiação","Arbitragem","Estrutura/Quadra","Alimentação/Bebidas","Transporte","Material/Equipamento","Divulgação","Taxas","Outro"];
+function finInscricoes(torneioId){
+  const doTorneio=cid=>!torneioId||catById(cid)?.torneio_id===torneioId;
+  const recebidas=D.pagamentos.filter(p=>p.status==="pago"&&doTorneio(p.categoria_id)).reduce((s,p)=>s+Number(p.valor||0),0)
+    +D.times.filter(t=>t.pago&&!isResenhaTemp(t)&&doTorneio(t.categoria_id)&&!D.pagamentos.some(p=>p.time_id===t.id)).reduce((s,t)=>s+Number(catById(t.categoria_id)?.valor||0),0);
+  const pendentes=D.pagamentos.filter(p=>p.status!=="pago"&&doTorneio(p.categoria_id)).reduce((s,p)=>s+Number(p.valor||0),0)
+    +D.times.filter(t=>!t.pago&&t.status==="confirmado"&&!isResenhaTemp(t)&&doTorneio(t.categoria_id)&&!D.pagamentos.some(p=>p.time_id===t.id)).reduce((s,t)=>s+Number(catById(t.categoria_id)?.valor||0),0);
+  return {recebidas,pendentes};
+}
+function finFiltrados(){
+  const busca=fFinBusca.trim().toLowerCase();
+  return [...(D.financeiroLancamentos||[])].filter(l=>{
+    if(fFinTorneio&&l.torneio_id!==fFinTorneio)return false;
+    if(fFinTipo&&l.tipo!==fFinTipo)return false;
+    if(fFinForma&&l.forma_pagamento!==fFinForma)return false;
+    if(fFinStatus&&l.status!==fFinStatus)return false;
+    if(busca&&!((l.descricao||"")+" "+(l.fornecedor||"")+" "+(l.categoria||"")).toLowerCase().includes(busca))return false;
+    return true;
+  }).sort((a,b)=>String(b.data||b.created_at||"").localeCompare(String(a.data||a.created_at||"")));
+}
+function exportarFinanceiroCSV(){
+  const rows=finFiltrados();
+  const head=["Data","Tipo","Descrição","Fornecedor/Cliente","Produto ou serviço","Categoria","Torneio","Forma de pagamento","Status","Valor (R$)","Observações"];
+  const escCsv=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const linhas=rows.map(l=>[l.data||"",l.tipo==="entrada"?"Entrada":"Saída",l.descricao||"",l.fornecedor||"",
+    l.natureza==="produto"?"Produto":l.natureza==="servico"?"Serviço":"",l.categoria||"",
+    torById(l.torneio_id)?.nome||"",FIN_FORMA[l.forma_pagamento]||l.forma_pagamento||"",
+    l.status==="pago"?"Pago/Recebido":"Pendente",
+    (l.tipo==="saida"?-1:1)*Number(l.valor||0),l.observacoes||""].map(escCsv).join(";"));
+  const insc=finInscricoes(fFinTorneio);
+  linhas.push(["","","Inscrições recebidas (automático)","","","Inscrições",torById(fFinTorneio)?.nome||"","","Recebido",insc.recebidas,"Somado das inscrições pagas; não duplicar em lançamento manual"].map(escCsv).join(";"));
+  const blob=new Blob(["\uFEFF"+head.map(escCsv).join(";")+"\n"+linhas.join("\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download="financeiro-torneio-"+new Date().toISOString().slice(0,10)+".csv";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast("CSV exportado ✔");
+}
 function vFinanceiro(m){
-  const pagos=D.pagamentos.filter(p=>p.status==="pago");
-  const pendentes=D.pagamentos.filter(p=>p.status!=="pago");
-  const recebido=pagos.reduce((s,p)=>s+Number(p.valor||0),0);
-  const pendente=pendentes.reduce((s,p)=>s+Number(p.valor||0),0)
-    +D.times.filter(t=>!t.pago&&t.status==="confirmado"&&!D.pagamentos.some(p=>p.time_id===t.id)).reduce((s,t)=>s+Number(catById(t.categoria_id)?.valor||0),0);
-  const metodos={};pagos.forEach(p=>metodos[p.metodo||"outro"]=(metodos[p.metodo||"outro"]||0)+Number(p.valor||0));
-  m.innerHTML=`<div class="pageHead"><h2>Financeiro</h2><span class="sp"></span><button class="btn" id="novoPag" ${migrationMissing?"disabled":""}>+ Novo pagamento</button></div>
+  const lanc=finFiltrados();
+  const soma=(tipo,status)=>lanc.filter(l=>l.tipo===tipo&&l.status===status).reduce((s,l)=>s+Number(l.valor||0),0);
+  const insc=finInscricoes(fFinTorneio);
+  // Inscrições pagas entram automaticamente como entrada (sem duplicar lançamento manual).
+  const entradas=soma("entrada","pago")+(fFinTipo==="saida"||fFinForma||fFinStatus==="pendente"||fFinBusca?0:insc.recebidas);
+  const saidas=soma("saida","pago");
+  const saldo=entradas-saidas;
+  const aReceber=soma("entrada","pendente")+(fFinTipo==="saida"||fFinForma||fFinStatus==="pago"||fFinBusca?0:insc.pendentes);
+  const aPagar=soma("saida","pendente");
+  const sel=(id,val,opts)=>`<select id="${id}" style="width:auto;min-width:150px">${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(val)?"selected":""}>${esc(l)}</option>`).join("")}</select>`;
+  m.innerHTML=`<div class="pageHead"><h2>Financeiro</h2><span class="sp"></span>
+    <button class="btn ok" id="novaEntrada" ${financeiroMigrationMissing?"disabled":""}>+ Nova entrada</button>
+    <button class="btn danger" id="novaSaida" ${financeiroMigrationMissing?"disabled":""}>+ Nova saída</button>
+    <button class="btn ghost" id="exportCsv">Exportar CSV</button></div>
+  ${financeiroMigrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração do Financeiro.</b> Abra o SQL Editor do Supabase e rode <code>migracao-financeiro.sql</code> para liberar entradas e saídas. As inscrições abaixo já são mostradas.</div>`:""}
   <div class="grid g4" style="margin-bottom:16px">
-    <div class="card stat"><b>${money(recebido)}</b><span>Recebido</span></div>
-    <div class="card stat"><b>${money(pendente)}</b><span>Pendente</span></div>
-    <div class="card stat"><b>${pagos.length}</b><span>Pagamentos confirmados</span></div>
-    <div class="card stat"><b>${D.times.filter(t=>t.pago).length}/${D.times.length}</b><span>Times pagos</span></div>
+    <div class="card stat"><b style="color:var(--ok)">${money(entradas)}</b><span>Entradas recebidas</span></div>
+    <div class="card stat"><b style="color:var(--bad)">${money(saidas)}</b><span>Saídas pagas</span></div>
+    <div class="card stat"><b style="color:${saldo<0?"var(--bad)":"var(--navy)"}">${money(saldo)}</b><span>Saldo</span></div>
+    <div class="card stat"><b>${money(insc.recebidas)}</b><span>Inscrições recebidas (automático)</span></div>
+    <div class="card stat"><b style="color:var(--warn)">${money(aReceber)}</b><span>A receber</span></div>
+    <div class="card stat"><b style="color:var(--warn)">${money(aPagar)}</b><span>A pagar</span></div>
   </div>
-  ${Object.keys(metodos).length?`<div class="card" style="margin-bottom:16px"><h3>Recebido por método</h3><p class="mut" style="margin-top:8px">${Object.entries(metodos).map(([k,v])=>`<span class="pill orange">${esc(k)}</span> <b>${money(v)}</b>`).join(" &nbsp;·&nbsp; ")}</p></div>`:""}
-  ${migrationMissing?`<div class="empty"><b>Financeiro aguardando migração</b>Rode <code>migracao-paridade.sql</code> no Supabase para liberar os lançamentos.</div>`:
-  D.pagamentos.length?`<div class="tableWrap"><table><thead><tr><th>Time</th><th>Categoria</th><th>Valor</th><th>Método</th><th>Status</th><th>Data</th><th>Ações</th></tr></thead><tbody>
+  <div class="card" style="margin-bottom:16px"><h3>Entradas e saídas do torneio</h3>
+    <p class="mut" style="margin:6px 0 12px">Controle simples e correto: cada lançamento tem valor, fornecedor/cliente, se é produto ou serviço e como foi pago (dinheiro, Pix ou cartão). Inscrição paga já entra sozinha no total — não lance de novo para não duplicar.</p>
+    <div class="row">
+      ${sel("fFinTorneio",fFinTorneio,[["","Todos os torneios"],...D.torneios.map(t=>[t.id,t.nome])])}
+      ${sel("fFinTipo",fFinTipo,[["","Entradas e saídas"],["entrada","Só entradas"],["saida","Só saídas"]])}
+      ${sel("fFinForma",fFinForma,[["","Todas as formas"],...Object.entries(FIN_FORMA)])}
+      ${sel("fFinStatus",fFinStatus,[["","Pago e pendente"],["pago","Pago/Recebido"],["pendente","Pendente"]])}
+      <input id="fFinBusca" placeholder="Buscar descrição ou fornecedor…" value="${esc(fFinBusca)}" style="width:auto;flex:1;min-width:180px">
+    </div></div>
+  ${lanc.length?`<div class="tableWrap"><table><thead><tr><th>Data</th><th>Descrição</th><th>Torneio / Categoria</th><th>Produto/Serviço</th><th>Forma</th><th>Valor</th><th>Status</th><th>Ações</th></tr></thead><tbody>
+  ${lanc.map(l=>`<tr>
+    <td>${fmtDate(l.data)}</td>
+    <td><span class="pill ${l.tipo==="entrada"?"ok":"bad"}">${l.tipo==="entrada"?"Entrada":"Saída"}</span> <b>${esc(l.descricao)}</b>
+      ${l.fornecedor?`<div class="mut">${l.tipo==="entrada"?"Cliente":"Fornecedor"}: ${esc(l.fornecedor)}</div>`:""}
+      ${l.observacoes?`<div class="mut">${esc(l.observacoes)}</div>`:""}</td>
+    <td>${esc(torById(l.torneio_id)?.nome||"—")}<div class="mut">${esc(l.categoria||"")}</div></td>
+    <td>${l.natureza==="produto"?"Produto":l.natureza==="servico"?"Serviço":"—"}</td>
+    <td>${esc(FIN_FORMA[l.forma_pagamento]||l.forma_pagamento||"—")}</td>
+    <td><b style="color:${l.tipo==="entrada"?"var(--ok)":"var(--bad)"}">${l.tipo==="entrada"?"+":"−"} ${money(l.valor)}</b></td>
+    <td><span class="pill ${l.status==="pago"?"ok":"warn"}">${l.status==="pago"?(l.tipo==="entrada"?"Recebido":"Pago"):"Pendente"}</span></td>
+    <td><div class="row">
+      <button class="btn sm ${l.status==="pago"?"ghost":"ok"}" data-fin-toggle="${l.id}">${l.status==="pago"?"Reabrir":(l.tipo==="entrada"?"Receber":"Pagar")}</button>
+      <button class="btn sm ghost" data-fin-edit="${l.id}">Editar</button>
+      <button class="btn sm danger" data-fin-del="${l.id}">Excluir</button></div></td></tr>`).join("")}
+  </tbody></table></div>`
+  :`<div class="empty"><b>Nenhum lançamento</b>Use “+ Nova entrada” ou “+ Nova saída” para controlar os gastos do torneio.</div>`}
+  <h3 class="faseTitle">Inscrições</h3>
+  <div class="grid g4" style="margin-bottom:16px">
+    <div class="card stat"><b>${money(insc.recebidas)}</b><span>Recebido de inscrições</span></div>
+    <div class="card stat"><b>${money(insc.pendentes)}</b><span>Inscrições pendentes</span></div>
+    <div class="card stat"><b>${D.times.filter(t=>t.pago&&!isResenhaTemp(t)).length}/${D.times.filter(t=>!isResenhaTemp(t)).length}</b><span>Times/jogadores pagos</span></div>
+    <div class="card stat"><b>${D.pagamentos.filter(p=>p.status==="pago").length}</b><span>Pagamentos confirmados</span></div>
+  </div>
+  <div class="row" style="margin-bottom:12px"><button class="btn ghost" id="novoPag" ${migrationMissing?"disabled":""}>+ Pagamento de inscrição manual</button></div>
+  ${D.pagamentos.length?`<div class="tableWrap"><table><thead><tr><th>Time</th><th>Categoria</th><th>Valor</th><th>Método</th><th>Status</th><th>Data</th><th>Ações</th></tr></thead><tbody>
   ${[...D.pagamentos].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).map(p=>`<tr>
     <td><b>${esc(timeNome(p.time_id))}</b>${p.referencia?`<div class="mut">${esc(p.referencia)}</div>`:""}</td>
-    <td>${esc(catById(p.categoria_id)?.nome||"—")}</td><td><b>${money(p.valor)}</b></td><td>${esc(p.metodo||"—")}</td>
+    <td>${esc(catById(p.categoria_id)?.nome||"—")}</td><td><b>${money(p.valor)}</b></td><td>${esc(FIN_FORMA[p.metodo]||p.metodo||"—")}</td>
     <td><span class="pill ${p.status==="pago"?"ok":"warn"}">${esc(p.status)}</span></td><td>${fmtDT(p.created_at)}</td>
     <td><div class="row">${p.status!=="pago"?`<button class="btn sm ok" data-pag-ok="${p.id}">Confirmar</button>`:""}
     <button class="btn sm ghost" data-pag-edit="${p.id}">Editar</button>
     <button class="btn sm danger" data-pag-del="${p.id}">Excluir</button></div></td></tr>`).join("")}
-  </tbody></table></div>`
-  :`<div class="empty"><b>Nenhum pagamento lançado</b>Marque um time como pago em Inscrições ou lance manualmente em “+ Novo pagamento”.</div>`}
+  </tbody></table></div>`:`<div class="empty"><b>Nenhum pagamento de inscrição lançado</b>Marque um time como pago em Inscrições.</div>`}
   ${isSuper()?mpSectionHTML():""}`;
+  const bind=(id,fn)=>{const el=document.getElementById(id);if(el)el.onchange=e=>{fn(e.target.value);render(true)}};
+  bind("fFinTorneio",v=>fFinTorneio=v);bind("fFinTipo",v=>fFinTipo=v);
+  bind("fFinForma",v=>fFinForma=v);bind("fFinStatus",v=>fFinStatus=v);
+  const busca=document.getElementById("fFinBusca");
+  if(busca)busca.oninput=e=>{fFinBusca=e.target.value;const pos=e.target.selectionStart;render(true);
+    const b=document.getElementById("fFinBusca");if(b){b.focus();b.setSelectionRange(pos,pos)}};
+  const ne=$("#novaEntrada");if(ne)ne.onclick=()=>lancamentoModal(null,"entrada");
+  const ns=$("#novaSaida");if(ns)ns.onclick=()=>lancamentoModal(null,"saida");
+  const ex=$("#exportCsv");if(ex)ex.onclick=exportarFinanceiroCSV;
+  m.querySelectorAll("[data-fin-edit]").forEach(b=>b.onclick=()=>lancamentoModal(D.financeiroLancamentos.find(l=>l.id===b.dataset.finEdit)));
+  m.querySelectorAll("[data-fin-del]").forEach(b=>b.onclick=()=>confirmDel("Excluir este lançamento?",async()=>{
+    const{error}=await sb.from("financeiro_lancamentos").delete().eq("id",b.dataset.finDel);if(error)throw error}));
+  m.querySelectorAll("[data-fin-toggle]").forEach(b=>b.onclick=async()=>{
+    const l=D.financeiroLancamentos.find(x=>x.id===b.dataset.finToggle);if(!l)return;
+    const novo=l.status==="pago"?"pendente":"pago";
+    const{error}=await sb.from("financeiro_lancamentos").update({status:novo,updated_at:new Date().toISOString()}).eq("id",l.id);
+    if(error){toast(error.message,true);return}
+    toast(novo==="pago"?(l.tipo==="entrada"?"Entrada recebida ✔":"Saída paga ✔"):"Lançamento reaberto.");await refresh()});
   const np=$("#novoPag");if(np)np.onclick=()=>pagamentoModal(null);
   m.querySelectorAll("[data-pag-edit]").forEach(b=>b.onclick=()=>pagamentoModal(D.pagamentos.find(p=>p.id===b.dataset.pagEdit)));
   m.querySelectorAll("[data-pag-del]").forEach(b=>b.onclick=()=>confirmDel("Excluir este lançamento?",async()=>{const{error}=await sb.from("pagamentos").delete().eq("id",b.dataset.pagDel);if(error)throw error}));
@@ -1565,6 +1663,35 @@ function vFinanceiro(m){
     if(p.time_id)await sb.from("times").update({pago:true}).eq("id",p.time_id);
     toast("Pagamento confirmado ✔");await refresh()});
   const mpForm=$("#mpForm");if(mpForm)mpForm.addEventListener("submit",salvarMP);
+}
+function lancamentoModal(l,tipoPadrao){
+  const tipo=l?.tipo||tipoPadrao||"saida";
+  const hoje=new Date().toISOString().slice(0,10);
+  openModal(l?"Editar lançamento":(tipo==="entrada"?"Nova entrada":"Nova saída"),`<div class="formGrid">
+    ${selFld("Tipo","tipo",tipo,[["entrada","Entrada (recebeu)"],["saida","Saída (pagou)"]])}
+    ${fld("Data","data",l?.data||hoje,"date")}
+    ${fld("Descrição *","descricao",l?.descricao,"text","full")}
+    ${fld("Fornecedor / Cliente","fornecedor",l?.fornecedor)}
+    ${fld("Valor (R$) *","valor",l?.valor??"","number")}
+    ${selFld("Produto ou serviço","natureza",l?.natureza||"servico",[["produto","Produto"],["servico","Serviço"]])}
+    ${selFld("Forma de pagamento","forma_pagamento",l?.forma_pagamento||"pix",Object.entries(FIN_FORMA))}
+    ${selFld("Categoria","categoria",l?.categoria||"Outro",FIN_CATEGORIAS.map(c=>[c,c]))}
+    ${selFld("Torneio","torneio_id",l?.torneio_id||fFinTorneio||"",[["","— sem torneio —"],...D.torneios.map(t=>[t.id,t.nome])])}
+    ${selFld("Status","status",l?.status||"pago",[["pago","Pago / Recebido"],["pendente","Pendente"]])}
+    ${fld("Observações","observacoes",l?.observacoes,"text","full")}</div>`,
+  async fd=>{
+    const descricao=fd.get("descricao").trim();
+    const valor=numOrNull(fd.get("valor"));
+    if(!descricao)throw new Error("Informe a descrição do lançamento.");
+    if(!valor||valor<=0)throw new Error("Informe um valor maior que zero.");
+    const payload={tipo:fd.get("tipo"),data:fd.get("data")||hoje,descricao,
+      fornecedor:fd.get("fornecedor").trim()||null,valor,natureza:fd.get("natureza"),
+      forma_pagamento:fd.get("forma_pagamento"),categoria:fd.get("categoria"),
+      torneio_id:fd.get("torneio_id")||null,status:fd.get("status"),
+      observacoes:fd.get("observacoes").trim()||null,updated_at:new Date().toISOString()};
+    await saveRow("financeiro_lancamentos",payload,l?.id);
+    toast(payload.tipo==="entrada"?"Entrada salva ✔":"Saída salva ✔");await refresh();
+  });
 }
 function mpSectionHTML(){
   const c=D.config||{};

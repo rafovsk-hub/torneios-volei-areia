@@ -262,7 +262,7 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("pt-BR"):"—";
 const fmtDT=d=>d?new Date(d).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
-const FORMATO={eliminatoria:"Eliminatória simples",grupos:"Grupos + mata-mata",todos_contra_todos:"Todos contra todos",dupla:"Dupla eliminatória"};
+const FORMATO={grupos:"Grupos + mata-mata",resenha_amigos:"Resenha Amigos (individual, duplas rotativas)",eliminatoria:"Eliminatória simples",todos_contra_todos:"Todos contra todos",dupla:"Dupla eliminatória"};
 const STATUS_TIME={pendente:"Pendente",confirmado:"Confirmado",espera:"Lista de espera",cancelado:"Cancelado"};
 let user=null,profile=null,licenca=null,migrationMissing=false,adminUser=null;
 let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],config:null,licencas:[],dispositivos:[],profiles:[],juizes:[]};
@@ -274,7 +274,10 @@ function deviceId(){let d=localStorage.getItem("trn_device");if(!d){d="dev-"+Dat
 const catById=id=>D.categorias.find(c=>c.id===id);
 const torById=id=>D.torneios.find(t=>t.id===id);
 const timeById=id=>D.times.find(t=>t.id===id);
-const timeNome=id=>id?(timeById(id)?.nome||"Time removido"):"A definir";
+const timeNome=id=>id?(timeById(id)?.nome||previewTempNomes[id]||"Time removido"):"A definir";
+let previewTempNomes={};
+const isResenhaCat=c=>!!c&&(c.formato==="resenha_amigos"||/resenha amigos/i.test(c.nome||""));
+const isResenhaTemp=t=>!!t&&(t.resenha_temp===true||t.status==="resenha_temp"||/\[RESENHA\] Dupla tempor/i.test(t.observacoes||""));
 const isSuper=()=>["super_admin","superadmin"].includes(profile?.role);
 
 /* ---------- AUTH + LICENÇA ---------- */
@@ -475,18 +478,18 @@ function demoCardHTML(){
   const demo=demoTorneio();
   if(demo){
     const cats=D.categorias.filter(c=>c.torneio_id===demo.id);
-    const times=D.times.filter(t=>cats.some(c=>c.id===t.categoria_id));
+    const times=D.times.filter(t=>cats.some(c=>c.id===t.categoria_id)&&!isResenhaTemp(t));
     return `<div class="card" style="border:2px dashed var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px">
       <div class="row"><span style="font-size:34px">🧪</span><div style="flex:1"><span class="pill orange">DEMO · SIMULAÇÃO</span>
       <h3 style="margin-top:4px">${esc(demo.nome)}</h3>
-      <p class="mut">${cats.length} categorias · ${times.length} times demo confirmados, pagos e com check-in. Vá em <b>Sorteio</b> para simular chaveamentos.</p></div></div>
+      <p class="mut">${cats.length} categorias · ${times.length} inscrições demo confirmadas (times + jogadores da Resenha Amigos), pagas e com check-in. Vá em <b>Sorteio</b> para simular chaveamentos e a resenha todos-com-todos.</p></div></div>
       <div class="row" style="margin-top:12px"><button class="btn" id="simularDemo">🎲 Simular sorteio</button>
       <button class="btn danger" id="apagarDemo">🗑 Apagar torneio demo</button></div></div>`;
   }
   return `<div class="card" style="border:2px dashed var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px">
     <div class="row"><span style="font-size:34px">🧪</span><div style="flex:1"><span class="pill orange">DEMO · SIMULAÇÃO</span>
     <h3 style="margin-top:4px">Quer testar sem cadastrar nada?</h3>
-    <p class="mut">Cria um torneio demo com Masculino, Feminino, Misto e Master, 8 times confirmados em cada categoria, para simular sorteios e chaveamentos. Depois é só apagar.</p></div></div>
+    <p class="mut">Cria um torneio demo com Masculino, Feminino, Misto, Master e <b>Resenha Amigos</b> — 8 times confirmados em cada categoria de duplas e 8 jogadores individuais na Resenha — para simular sorteios, chaveamentos e duplas rotativas. Depois é só apagar.</p></div></div>
     <div class="row" style="margin-top:12px"><button class="btn" id="criarDemo">🧪 Criar Torneio Demo</button></div></div>`;
 }
 const DEMO_TIMES={
@@ -495,6 +498,7 @@ const DEMO_TIMES={
   Misto:[["Rafael","Mariana"],["Lucas","Camila"],["Matheus","Aline"],["Bruno","Beatriz"],["André","Renata"],["Caio","Vanessa"],["Diego","Carolina"],["Igor","Débora"]],
   Master:[["Carlos","Roberto"],["Paulo","Sérgio"],["Marcos","Antônio"],["José","Fernando"],["Ricardo","Alexandre"],["Eduardo","Cláudio"],["Rogério","Valter"],["Gilberto","Osvaldo"]]
 };
+const DEMO_RESENHA=["Rafael","Thiago","Lucas","Gabriel","Matheus","Pedro","Bruno","Felipe"];
 const DEMO_CIDADES=["Taquarituba","Itaporanga","Fartura","Piraju","Avaré","Coronel Macedo","Riversul","Itararé"];
 async function criarTorneioDemo(){
   if(demoTorneio()){toast("Já existe um Torneio Demo. Apague o atual antes de criar outro.",true);return}
@@ -503,13 +507,20 @@ async function criarTorneioDemo(){
     const hoje=new Date();const data=hoje.toISOString().slice(0,10);
     const torneio=await saveRow("torneios",{nome:"Torneio Demo — "+hoje.toLocaleDateString("pt-BR"),data,local:"Arena Demo",status:"em_andamento",descricao:"[DEMO] Torneio de simulação criado automaticamente para testar sorteios e chaveamentos. Pode apagar sem medo."},null,["nome","data","local","status"]);
     if(!torneio?.id)throw new Error("Não foi possível criar o torneio demo.");
-    const catPayload=Object.keys(DEMO_TIMES).map(nome=>({torneio_id:torneio.id,nome,vagas:16,valor:0,formato:"grupos",sets_para_vencer:1,pontos_por_set:21,quadras:"Quadra 1, Quadra 2",grupos:2,classificados_por_grupo:2,instrucoes:"[DEMO] Inscrição de simulação."}));
+    const catPayload=[...Object.keys(DEMO_TIMES).map(nome=>({torneio_id:torneio.id,nome,vagas:16,valor:0,formato:"grupos",sets_para_vencer:1,pontos_por_set:21,quadras:"Quadra 1, Quadra 2",grupos:2,classificados_por_grupo:2,instrucoes:"[DEMO] Inscrição de simulação."})),
+      {torneio_id:torneio.id,nome:"Resenha Amigos",vagas:16,valor:0,formato:"resenha_amigos",sets_para_vencer:1,pontos_por_set:21,quadras:"Quadra 1, Quadra 2",grupos:0,classificados_por_grupo:2,instrucoes:"[DEMO] Jogadores individuais: todos formam dupla com todos, sem panela."}];
     let r=await sb.from("categorias").insert(catPayload).select();
     if(r.error&&/column|schema/i.test(r.error.message||""))r=await sb.from("categorias").insert(catPayload.map(({torneio_id,nome,vagas,valor,formato})=>({torneio_id,nome,vagas,valor,formato}))).select();
     if(r.error)throw r.error;
     const cats=r.data||[];
     const times=[];
     cats.forEach(cat=>{
+      if(isResenhaCat(cat)){
+        DEMO_RESENHA.forEach((nome,i)=>{
+          times.push({categoria_id:cat.id,nome,jogador1:nome,jogador2:null,responsavel:nome,cidade:DEMO_CIDADES[i%DEMO_CIDADES.length],status:"confirmado",pago:true,checkin:true,seed:null,cabeca_de_chave:false,inclusao_manual:true,observacoes:"[DEMO] Jogador individual da Resenha Amigos."});
+        });
+        return;
+      }
       (DEMO_TIMES[cat.nome]||[]).forEach(([j1,j2],i)=>{
         times.push({categoria_id:cat.id,nome:j1+" / "+j2,jogador1:j1,jogador2:j2,responsavel:j1,cidade:DEMO_CIDADES[i%DEMO_CIDADES.length],status:"confirmado",pago:true,checkin:true,seed:null,cabeca_de_chave:false,inclusao_manual:true,observacoes:"[DEMO] Time de simulação."});
       });
@@ -517,7 +528,7 @@ async function criarTorneioDemo(){
     let tr=await sb.from("times").insert(times).select();
     if(tr.error&&/column|schema/i.test(tr.error.message||""))tr=await sb.from("times").insert(times.map(({categoria_id,nome,jogador1,jogador2,status,pago,checkin})=>({categoria_id,nome,jogador1,jogador2,status,pago,checkin}))).select();
     if(tr.error)throw tr.error;
-    toast("Torneio Demo criado ✔ 4 categorias e "+times.length+" times. Vá em Sorteio para simular!");
+    toast("Torneio Demo criado ✔ 5 categorias e "+times.length+" inscrições (incl. Resenha Amigos). Vá em Sorteio para simular!");
     fTorneio=torneio.id;await refresh();
   }catch(e){
     toast("Erro ao criar o Torneio Demo: "+(e.message||e),true);
@@ -647,11 +658,11 @@ function gerarPinPartida(partidaId){
 /* ---------- TORNEIOS ---------- */
 function vTorneios(m){
   m.innerHTML=`<div class="pageHead"><h2>Torneios</h2><span class="sp"></span><button class="btn" id="novoTorneio">+ Novo torneio</button></div>
-  ${D.torneios.length?`<div class="grid g2">${D.torneios.map(t=>{const cats=D.categorias.filter(c=>c.torneio_id===t.id);const times=D.times.filter(x=>cats.some(c=>c.id===x.categoria_id));
+  ${D.torneios.length?`<div class="grid g2">${D.torneios.map(t=>{const cats=D.categorias.filter(c=>c.torneio_id===t.id);const times=D.times.filter(x=>cats.some(c=>c.id===x.categoria_id)&&!isResenhaTemp(x));
     return `<div class="card"><div class="row"><h3>${esc(t.nome)}</h3><span style="flex:1"></span><span class="pill orange">${esc(t.status||"")}</span></div>
     <p class="mut" style="margin:8px 0">📅 ${fmtDate(t.data)}${t.local?" · 📍 "+esc(t.local):""}<br>${cats.length} categoria(s) · ${times.length} time(s) inscrito(s)${t.descricao?"<br>"+esc(t.descricao):""}</p>
     <div class="row"><button class="btn sm ghost" data-edit-t="${t.id}">Editar</button><button class="btn sm danger" data-del-t="${t.id}">Excluir</button></div></div>`}).join("")}</div>`
-  :`<div class="empty"><b>Nenhum torneio ainda</b>Clique em “+ Novo torneio”. As categorias Masculino, Feminino, Misto e Master são criadas automaticamente.</div>`}`;
+  :`<div class="empty"><b>Nenhum torneio ainda</b>Clique em “+ Novo torneio”. As categorias Masculino, Feminino, Misto, Master e Resenha Amigos são criadas automaticamente.</div>`}`;
   $("#novoTorneio").onclick=()=>torneioModal(null);
   m.querySelectorAll("[data-edit-t]").forEach(b=>b.onclick=()=>torneioModal(torById(b.dataset.editT)));
   m.querySelectorAll("[data-del-t]").forEach(b=>b.onclick=()=>confirmDel("Excluir este torneio e tudo dele (categorias, times, partidas)?",async()=>{const{error}=await sb.from("torneios").delete().eq("id",b.dataset.delT);if(error)throw error}));
@@ -667,11 +678,12 @@ function torneioModal(t){
     if(!payload.nome)throw new Error("Informe o nome do torneio.");
     const saved=await saveRow("torneios",payload,t?.id,["nome","data","local","status"]);
     if(!t&&saved?.id){
-      const cats=["Masculino","Feminino","Misto","Master"].map(nome=>({torneio_id:saved.id,nome,vagas:16,valor:0,formato:"grupos",grupos:0,classificados_por_grupo:2,sets_para_vencer:1,pontos_por_set:21}));
+      const cats=[...["Masculino","Feminino","Misto","Master"].map(nome=>({torneio_id:saved.id,nome,vagas:16,valor:0,formato:"grupos",grupos:0,classificados_por_grupo:2,sets_para_vencer:1,pontos_por_set:21})),
+        {torneio_id:saved.id,nome:"Resenha Amigos",vagas:16,valor:0,formato:"resenha_amigos",grupos:0,classificados_por_grupo:2,sets_para_vencer:1,pontos_por_set:21}];
       let {error}=await sb.from("categorias").insert(cats);
       if(error&&/column|schema/i.test(error.message||"")){({error}=await sb.from("categorias").insert(cats.map(({sets_para_vencer,pontos_por_set,...rest})=>rest)))}
       if(error)toast("Torneio criado, mas as categorias automáticas falharam: "+error.message,true);
-      else toast("Torneio criado com Masculino, Feminino, Misto e Master ✔");
+      else toast("Torneio criado com Masculino, Feminino, Misto, Master e Resenha Amigos ✔");
     }else toast("Torneio salvo ✔");
     await refresh();
   });
@@ -683,7 +695,8 @@ function vCategorias(m){
   ${!D.torneios.length?`<div class="empty"><b>Crie um torneio primeiro</b>As categorias ficam dentro de um torneio.</div>`:
   D.categorias.length?`<div class="grid g2">${D.categorias.map(c=>{const times=D.times.filter(t=>t.categoria_id===c.id);const conf=times.filter(t=>t.status==="confirmado").length;
     return `<div class="card"><div class="row"><h3>${esc(c.nome)}</h3><span style="flex:1"></span><span class="pill">${esc(torById(c.torneio_id)?.nome||"")}</span></div>
-    <p class="mut" style="margin:8px 0">${esc(FORMATO[c.formato]||c.formato)} · ${conf}/${c.vagas||"∞"} vagas confirmadas · ${money(c.valor)}<br>
+    <p class="mut" style="margin:8px 0">${esc(FORMATO[c.formato]||c.formato)} · ${conf}/${c.vagas||"∞"} ${isResenhaCat(c)?"jogadores individuais confirmados":"vagas confirmadas"} · ${money(c.valor)}<br>
+    ${isResenhaCat(c)?"🤝 Sem duplas prontas: cada jogador forma dupla com todos e joga contra todos (duplas rotativas).<br>":""}
     1 set por jogo (Final pode habilitar 3 Sets) · ${c.pontos_por_set||21} pontos/set${c.quadras?" · "+esc(c.quadras):""}
     ${c.prazo_inscricao?"<br>Prazo de inscrição: "+fmtDT(c.prazo_inscricao):""}</p>
     <div class="row"><button class="btn sm ghost" data-edit-c="${c.id}">Editar</button><button class="btn sm danger" data-del-c="${c.id}">Excluir</button></div></div>`}).join("")}</div>`
@@ -698,6 +711,7 @@ function categoriaModal(c){
     ${fld("Nome *","nome",c?.nome)}
     ${fld("Vagas","vagas",c?.vagas??16,"number")}${fld("Valor da inscrição (R$)","valor",c?.valor??0,"number")}
     ${selFld("Formato","formato",c?.formato||"grupos",Object.entries(FORMATO))}
+    <div class="full"><p class="mut">🤝 <b>Resenha Amigos</b>: inscrição <b>individual</b> (sem dupla formada). No sorteio, cada jogador forma dupla com todos os outros, um por rodada, e joga contra todos — brincadeira entre amigos, sem panela. Dica: nomeie a categoria de “Resenha Amigos”.</p></div>
     ${fld("Prazo de inscrição","prazo_inscricao",c?.prazo_inscricao?c.prazo_inscricao.slice(0,16):"","datetime-local")}
     <div><label>Sets</label><div class="mut" style="padding:10px 0">Sempre <b>1 set</b> · na Final dá para habilitar <b>3 Sets</b> no chaveamento</div></div>
     ${fld("Pontos por set","pontos_por_set",c?.pontos_por_set??21,"number")}
@@ -722,20 +736,23 @@ function categoriaModal(c){
 /* ---------- INSCRIÇÕES / TIMES ---------- */
 function vInscricoes(m){
   let list=D.times.filter(t=>{
+    if(isResenhaTemp(t))return false;
     const c=catById(t.categoria_id);
     if(fTorneio&&c?.torneio_id!==fTorneio)return false;
     if(fCategoria&&t.categoria_id!==fCategoria)return false;
     if(fStatus&&t.status!==fStatus)return false;
     return true});
-  m.innerHTML=`<div class="pageHead"><h2>Inscrições</h2><span class="sp"></span><button class="btn" id="novoTime" ${D.categorias.length?"":"disabled"}>+ Novo time</button></div>
+  const catFiltro=catById(fCategoria);
+  m.innerHTML=`<div class="pageHead"><h2>Inscrições</h2><span class="sp"></span><button class="btn" id="novoTime" ${D.categorias.length?"":"disabled"}>${isResenhaCat(catFiltro)?"+ Novo jogador":"+ Novo time"}</button></div>
+  ${isResenhaCat(catFiltro)?`<div class="banner">🤝 <b>Resenha Amigos:</b> cadastre cada jogador <b>individualmente</b> — sem dupla formada. No sorteio, todos formam dupla com todos, um por rodada.</div>`:""}
   <div class="filters">
     <select id="fTor"><option value="">Todos os torneios</option>${D.torneios.map(t=>`<option value="${t.id}" ${fTorneio===t.id?"selected":""}>${esc(t.nome)}</option>`).join("")}</select>
     <select id="fCat"><option value="">Todas as categorias</option>${D.categorias.map(c=>`<option value="${c.id}" ${fCategoria===c.id?"selected":""}>${esc(c.nome)} — ${esc(torById(c.torneio_id)?.nome||"")}</option>`).join("")}</select>
     <select id="fSt"><option value="">Todos os status</option>${Object.entries(STATUS_TIME).map(([v,l])=>`<option value="${v}" ${fStatus===v?"selected":""}>${l}</option>`).join("")}</select>
   </div>
-  ${list.length?`<div class="tableWrap"><table><thead><tr><th>Time</th><th>Categoria</th><th>Status</th><th>Pago</th><th>Check-in</th><th>Ações</th></tr></thead><tbody>
-  ${list.map(t=>`<tr><td><b>${esc(t.nome)}</b>${t.cabeca_de_chave?' <span class="pill orange">Cabeça de chave</span>':""}${t.inclusao_manual?' <span class="pill">Manual</span>':""}
-    <div class="mut">${esc([t.jogador1,t.jogador2].filter(Boolean).join(" + "))}${t.cidade?" · "+esc(t.cidade):""}${t.whatsapp?" · "+esc(t.whatsapp):""}</div></td>
+  ${list.length?`<div class="tableWrap"><table><thead><tr><th>${isResenhaCat(catFiltro)?"Jogador":"Time"}</th><th>Categoria</th><th>Status</th><th>Pago</th><th>Check-in</th><th>Ações</th></tr></thead><tbody>
+  ${list.map(t=>{const res=isResenhaCat(catById(t.categoria_id));return `<tr><td><b>${esc(t.nome)}</b>${res?' <span class="pill orange">Resenha · individual</span>':""}${t.cabeca_de_chave?' <span class="pill orange">Cabeça de chave</span>':""}${t.inclusao_manual?' <span class="pill">Manual</span>':""}
+    <div class="mut">${esc(res?"":([t.jogador1,t.jogador2].filter(Boolean).join(" + ")))}${t.cidade?" · "+esc(t.cidade):""}${t.whatsapp?" · "+esc(t.whatsapp):""}</div></td>
     <td>${esc(catById(t.categoria_id)?.nome||"—")}</td>
     <td><span class="pill ${t.status==="confirmado"?"ok":t.status==="espera"?"warn":t.status==="cancelado"?"bad":""}">${esc(STATUS_TIME[t.status]||t.status)}</span></td>
     <td>${t.pago?'<span class="pill ok">Pago</span>':'<span class="pill warn">Pendente</span>'}</td>
@@ -746,8 +763,8 @@ function vInscricoes(m){
       <button class="btn sm ghost" data-check="${t.id}">${t.checkin?"Desfazer check-in":"Check-in"}</button>
       <button class="btn sm ghost" data-edit-tm="${t.id}">Editar</button>
       <button class="btn sm danger" data-del-tm="${t.id}">Excluir</button>
-    </div></td></tr>`).join("")}</tbody></table></div>`
-  :`<div class="empty"><b>Nenhum time aqui</b>${D.categorias.length?"Cadastre um time em “+ Novo time” ou ajuste os filtros.":"Crie um torneio e suas categorias primeiro."}</div>`}`;
+    </div></td></tr>`}).join("")}</tbody></table></div>`
+  :`<div class="empty"><b>Nenhum time aqui</b>${D.categorias.length?"Cadastre em “+ Novo time/jogador” ou ajuste os filtros.":"Crie um torneio e suas categorias primeiro."}</div>`}`;
   $("#fTor").onchange=e=>{fTorneio=e.target.value;render()};
   $("#fCat").onchange=e=>{fCategoria=e.target.value;render()};
   $("#fSt").onchange=e=>{fStatus=e.target.value;render()};
@@ -766,7 +783,8 @@ function vInscricoes(m){
   m.querySelectorAll("[data-check]").forEach(b=>b.onclick=async()=>{const t=timeById(b.dataset.check);await sb.from("times").update({checkin:!t.checkin}).eq("id",t.id);await refresh()});
 }
 function timeModal(t){
-  openModal(t?"Editar time":"Novo time (inclusão manual)",`<div class="formGrid">
+  const catInicial=catById(t?.categoria_id||fCategoria||D.categorias[0]?.id);
+  openModal(t?(isResenhaCat(catInicial)?"Editar jogador":"Editar time"):(isResenhaCat(catInicial)?"Novo jogador (Resenha Amigos)":"Novo time (inclusão manual)"),`<div class="formGrid">
     ${selFld("Categoria *","categoria_id",t?.categoria_id||fCategoria||D.categorias[0]?.id,D.categorias.map(c=>[c.id,c.nome+" — "+(torById(c.torneio_id)?.nome||"")]),"full")}
     ${fld("Nome do time *","nome",t?.nome,"text","full")}
     ${fld("Jogador 1","jogador1",t?.jogador1)}${fld("Jogador 2","jogador2",t?.jogador2)}
@@ -783,14 +801,29 @@ function timeModal(t){
       responsavel:fd.get("responsavel").trim()||null,whatsapp:fd.get("whatsapp").trim()||null,cidade:fd.get("cidade").trim()||null,
       status:fd.get("status"),seed:numOrNull(fd.get("seed")),observacoes:fd.get("observacoes").trim()||null,
       pago:fd.get("pago")==="on",checkin:fd.get("checkin")==="on",cabeca_de_chave:fd.get("cabeca_de_chave")==="on",inclusao_manual:fd.get("inclusao_manual")==="on"};
-    if(!payload.nome)throw new Error("Informe o nome do time.");
+    if(!payload.nome)throw new Error(isResenhaCat(catById(payload.categoria_id))?"Informe o nome do jogador.":"Informe o nome do time.");
+    if(isResenhaCat(catById(payload.categoria_id))){
+      payload.jogador1=payload.nome;payload.jogador2=null;payload.responsavel=payload.nome;
+      payload.seed=null;payload.cabeca_de_chave=false;
+    }
     await saveRow("times",payload,t?.id,["categoria_id","nome","jogador1","jogador2","whatsapp","status","pago","checkin","seed"]);
-    toast("Time salvo ✔");await refresh();
+    toast(isResenhaCat(catById(payload.categoria_id))?"Jogador salvo ✔":"Time salvo ✔");await refresh();
   });
+  const aplicarTipo=()=>{
+    const catId=document.querySelector('[name=categoria_id]').value;const res=isResenhaCat(catById(catId));
+    const nomeInput=document.querySelector('[name=nome]');
+    if(nomeInput&&nomeInput.previousElementSibling)nomeInput.previousElementSibling.textContent=res?"Nome do jogador *":"Nome do time *";
+    ["jogador1","jogador2","responsavel","seed","cabeca_de_chave"].forEach(n=>{
+      const el=document.querySelector('[name='+n+']');if(!el)return;
+      const wrap=el.closest("label.check")||el.parentElement;if(wrap)wrap.style.display=res?"none":"";
+    });
+    const titulo=document.querySelector("#modalBox h3");
+    if(titulo)titulo.textContent=t?(res?"Editar jogador":"Editar time"):(res?"Novo jogador (Resenha Amigos)":"Novo time (inclusão manual)");
+  };
   const hint=()=>{const catId=document.querySelector('[name=categoria_id]').value;const c=catById(catId);
     const conf=D.times.filter(x=>x.categoria_id===catId&&x.status==="confirmado"&&x.id!==t?.id).length;
-    $("#vagaHint").textContent=c?.vagas?("Vagas: "+conf+"/"+c.vagas+" confirmadas."+(conf>=c.vagas?" Lotado — o sugerido para novos times é “Lista de espera”.":"")):""};
-  document.querySelector('[name=categoria_id]').addEventListener("change",hint);hint();
+    $("#vagaHint").textContent=(isResenhaCat(c)?"🤝 Resenha Amigos: inscrição individual, sem dupla. ":"")+(c?.vagas?("Vagas: "+conf+"/"+c.vagas+" confirmadas."+(conf>=c.vagas?" Lotado — o sugerido é “Lista de espera”.":"")):"")};
+  document.querySelector('[name=categoria_id]').addEventListener("change",()=>{aplicarTipo();hint()});aplicarTipo();hint();
 }
 
 /* ---------- SORTEIO ---------- */
@@ -840,8 +873,135 @@ function roundRobin(ids){
   }
   return rodadas;
 }
+/* ---------- RESENHA AMIGOS: duplas rotativas, todos com todos ---------- */
+/* Cada jogador forma dupla com TODOS os outros uma vez (método do círculo)
+   e enfrenta todos os outros. 8 jogadores = 7 rodadas, 2 jogos/rodada,
+   14 partidas, cada dupla uma vez e cada confronto 2x (tabela whist). */
+const RESENHA_TEMPLATE_8=[
+  [[[0,1],[2,3]],[[4,5],[6,7]]],
+  [[[0,2],[4,6]],[[1,3],[5,7]]],
+  [[[0,3],[4,7]],[[1,2],[5,6]]],
+  [[[0,4],[1,5]],[[2,6],[3,7]]],
+  [[[0,5],[2,7]],[[1,4],[3,6]]],
+  [[[0,6],[3,5]],[[1,7],[2,4]]],
+  [[[0,7],[1,6]],[[2,5],[3,4]]]
+];
+function resenhaMatchings(duplas){
+  if(duplas.length<2)return[{jogos:[],folga:duplas[0]||null}];
+  const out=[];
+  const rec=(rest,jogos,folga)=>{
+    if(!rest.length){out.push({jogos,folga});return}
+    if(rest.length===1){out.push({jogos,folga:rest[0]});return}
+    const a=rest[0];
+    for(let i=1;i<rest.length;i++){
+      rec(rest.filter((_,k)=>k!==0&&k!==i),[...jogos,[a,rest[i]]],folga);
+    }
+    if(!folga&&rest.length%2===1)rec(rest.slice(1),jogos,a);
+  };
+  rec(duplas,[],null);
+  return out;
+}
+/* Tabelas whist cíclicas (8/12/16/20/24): rodada-base deslocada mod (n-1),
+   jogador "infinito" fixo. Garante dupla com todos 1x e confronto com todos 2x. */
+const RESENHA_STARTERS={
+  8:[[[null,0],[1,3]],[[2,6],[4,5]]],
+  12:[[[null,0],[1,3]],[[2,9],[6,7]],[[4,10],[5,8]]],
+  16:[[[null,0],[1,2]],[[3,6],[9,11]],[[4,13],[8,12]],[[5,10],[7,14]]],
+  20:[[[null,0],[1,2]],[[3,5],[9,15]],[[4,14],[12,17]],[[6,18],[10,13]],[[7,11],[8,16]]],
+  24:[[[null,0],[1,2]],[[3,5],[7,17]],[[4,12],[18,22]],[[6,20],[10,13]],[[8,19],[11,16]],[[9,15],[14,21]]]
+};
+function resenhaRodadas(jogadores){
+  const n=jogadores.length;
+  const starter=RESENHA_STARTERS[n];
+  if(starter){
+    const m=n-1,inf=jogadores[m];
+    const conv=(v,shift)=>v==null?inf:jogadores[(v+shift)%m];
+    return Array.from({length:m},(_,shift)=>({
+      jogos:starter.map(([d1,d2])=>[d1.map(v=>conv(v,shift)),d2.map(v=>conv(v,shift))]),
+      folgas:[]
+    }));
+  }
+  if(n===8){
+    return RESENHA_TEMPLATE_8.map(rodada=>({
+      jogos:rodada.map(([d1,d2])=>[d1.map(i=>jogadores[i]),d2.map(i=>jogadores[i])]),
+      folgas:[]
+    }));
+  }
+  // Rodadas de duplas pelo método do círculo (ímpar = um de folga por rodada)
+  const ids=jogadores.map((_,i)=>i);if(n%2)ids.push(null);
+  const m=ids.length;let arr=[...ids];const rodadasDuplas=[];
+  for(let r=0;r<m-1;r++){
+    const duplas=[];let folga=null;
+    for(let i=0;i<m/2;i++){
+      const a=arr[i],b=arr[m-1-i];
+      if(a==null)folga=b;else if(b==null)folga=a;else duplas.push([a,b]);
+    }
+    rodadasDuplas.push({duplas,folga});
+    arr=[arr[0],arr[m-1],...arr.slice(1,m-1)];
+  }
+  // Agrupa as duplas em jogos 2x2 minimizando confrontos repetidos
+  // (várias tentativas embaralhadas, fica a melhor tabela).
+  const tentativas=n<=12?300:80;let melhor=null;
+  for(let t=0;t<tentativas;t++){
+    const opp=Array.from({length:n},()=>Array(n).fill(0));
+    const folgaDupla=Array(n).fill(0);
+    const ordem=rodadasDuplas.map((_,i)=>i);
+    for(let i=ordem.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ordem[i],ordem[j]]=[ordem[j],ordem[i]]}
+    const sol=new Array(rodadasDuplas.length);
+    ordem.forEach(ri=>{
+      const {duplas,folga}=rodadasDuplas[ri];
+      const opcoes=resenhaMatchings(duplas);
+      let best=null,bestScore=Infinity;
+      opcoes.forEach(op=>{
+        let score=Math.random()*0.5;
+        op.jogos.forEach(([d1,d2])=>d1.forEach(x=>d2.forEach(y=>{score+=Math.pow(opp[x][y]+1,3)})));
+        if(op.folga)op.folga.forEach(x=>{score+=Math.pow(folgaDupla[x]+1,3)});
+        if(score<bestScore){bestScore=score;best=op}
+      });
+      best.jogos.forEach(([d1,d2])=>d1.forEach(x=>d2.forEach(y=>{opp[x][y]++;opp[y][x]++})));
+      if(best.folga)best.folga.forEach(x=>folgaDupla[x]++);
+      const folgas=[];
+      if(folga!=null)folgas.push(jogadores[folga]);
+      if(best.folga)best.folga.forEach(x=>folgas.push(jogadores[x]));
+      sol[ri]={jogos:best.jogos.map(([d1,d2])=>[d1.map(i=>jogadores[i]),d2.map(i=>jogadores[i])]),folgas};
+    });
+    let custo=0,zeros=0;
+    for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){custo+=opp[i][j]*opp[i][j];if(!opp[i][j])zeros++}
+    custo+=zeros*100;
+    if(!melhor||custo<melhor.custo)melhor={custo,sol};
+    if(custo===n*(n-1)/2*4)break; // perfeito: todo confronto exatamente 2x
+  }
+  return melhor.sol;
+}
+function gerarSorteioResenha(cat,jogadoresBrutos,nextQuadra){
+  const jogadores=jogadoresBrutos.filter(t=>!isResenhaTemp(t));
+  if(jogadores.length<4)throw new Error("Resenha Amigos precisa de pelo menos 4 jogadores individuais confirmados (ideal: 8, 12 ou 16).");
+  const embaralhados=[...jogadores];
+  for(let i=embaralhados.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[embaralhados[i],embaralhados[j]]=[embaralhados[j],embaralhados[i]]}
+  previewTempNomes={};
+  const chaveDupla=d=>{const k="resenha:"+[d[0].id,d[1].id].sort().join("|");previewTempNomes[k]=d[0].nome+" + "+d[1].nome;return k};
+  const out=[];let ordem=1;const folgasPorRodada=[];
+  resenhaRodadas(embaralhados).forEach((rodada,r)=>{
+    folgasPorRodada.push(rodada.folgas.map(j=>j.nome));
+    rodada.jogos.forEach(([d1,d2])=>{
+      out.push({categoria_id:cat.id,fase:"Resenha Amigos",rodada:r+1,ordem:ordem++,
+        grupo:"Rodada "+String(r+1).padStart(2,"0"),
+        time1_id:chaveDupla(d1),time2_id:chaveDupla(d2),
+        _dupla1:[d1[0].id,d1[1].id],_dupla2:[d2[0].id,d2[1].id],
+        quadra:nextQuadra(),status:"aguardando"});
+    });
+  });
+  out._folgas=folgasPorRodada;
+  return out;
+}
 function gerarSorteio(cat,timesBrutos,formatoOverride){
-  const formato=formatoOverride||cat.formato||"grupos";
+  const formato=isResenhaCat(cat)?"resenha_amigos":(formatoOverride||cat.formato||"grupos");
+  const quadrasR=(cat.quadras||"Quadra 1").split(",").map(x=>x.trim()).filter(Boolean);
+  let qR=0;const nextQuadraR=()=>quadrasR.length?quadrasR[qR++%quadrasR.length]:null;
+  if(formato==="resenha_amigos"){
+    if(!isResenhaCat(cat))throw new Error("Resenha Amigos é uma categoria própria: crie/edite a categoria com formato “Resenha Amigos” e cadastre os jogadores individualmente.");
+    return gerarSorteioResenha(cat,timesBrutos,nextQuadraR);
+  }
   const times=ordenarTimes(timesBrutos);
   if(times.length<2)throw new Error("Precisa de pelo menos 2 times confirmados para sortear.");
   const quadras=(cat.quadras||"Quadra 1").split(",").map(s=>s.trim()).filter(Boolean);
@@ -876,6 +1036,7 @@ function gerarSorteio(cat,timesBrutos,formatoOverride){
 /* Sequência das fases: grupos primeiro, depois eliminatórias */
 function faseOrdem(p){
   const f=(p.fase||"").toLowerCase();
+  if(f.includes("resenha"))return 0;
   if(f.includes("grupos"))return 0;
   if(f.includes("todos contra todos"))return 0;
   if(f.includes("oitavas"))return 1;
@@ -949,18 +1110,18 @@ async function gerarEliminatorias(catId){
 function vSorteio(m){
   if(!selCatSorteio&&D.categorias.length)selCatSorteio=D.categorias[0].id;
   const cat=catById(selCatSorteio);
-  const confirmados=cat?D.times.filter(t=>t.categoria_id===cat.id&&t.status==="confirmado"):[];
+  const confirmados=cat?D.times.filter(t=>t.categoria_id===cat.id&&t.status==="confirmado"&&!isResenhaTemp(t)):[];
   const existentes=cat?D.partidas.filter(p=>p.categoria_id===cat.id).length:0;
   m.innerHTML=`<div class="pageHead"><h2>Sorteio</h2></div>
   ${!D.categorias.length?`<div class="empty"><b>Sem categorias</b>Crie um torneio primeiro.</div>`:`
   <div class="filters"><select id="selCatS">${D.categorias.map(c=>`<option value="${c.id}" ${selCatSorteio===c.id?"selected":""}>${esc(c.nome)} — ${esc(torById(c.torneio_id)?.nome||"")} (${esc(FORMATO[c.formato]||c.formato)})</option>`).join("")}</select></div>
   <div class="card" style="margin-bottom:16px">
     <div class="row" style="margin-bottom:10px"><label class="mut"><b>Formato do sorteio</b></label>
-    <select id="selFormatoS" style="max-width:280px">${Object.entries(FORMATO).map(([v,l])=>`<option value="${v}" ${v==="grupos"?"selected":""}>${l}</option>`).join("")}</select></div>
-    <p class="mut"><b style="color:var(--navy)">${confirmados.length} time(s) confirmado(s)</b> entram no sorteio. O padrão é <b>grupos + eliminatória</b>: primeiro sorteia e forma os grupos (grupos de 4, todos contra todos no grupo); os classificados de cada grupo formam as eliminatórias depois, pelo botão no Chaveamento. Cabeça de chave só existe se você marcar em Inscrições — ninguém vem marcado automaticamente.
+    <select id="selFormatoS" style="max-width:340px" ${isResenhaCat(cat)?"disabled":""}>${Object.entries(FORMATO).map(([v,l])=>`<option value="${v}" ${v===(isResenhaCat(cat)?"resenha_amigos":"grupos")?"selected":""}>${l}</option>`).join("")}</select></div>
+    ${isResenhaCat(cat)?`<p class="mut"><b style="color:var(--navy)">${confirmados.length} jogador(es) individual(is) confirmado(s)</b> entram na resenha. Sem duplas prontas e sem panela: são <b>${confirmados.length%2?confirmados.length:confirmados.length-1} rodada(s)</b>, cada jogador forma dupla com <b>todos os outros, uma vez cada</b>, e joga contra todos. A pontuação é <b>individual</b> — quem somar mais vitórias/pontos é o campeão da resenha.${confirmados.length%2?" Com número ímpar, um jogador folga por rodada (rodízio).":""}${confirmados.length%4===2?" Com esse número, uma dupla folga por rodada (rodízio).":""}`:`<p class="mut"><b style="color:var(--navy)">${confirmados.length} time(s) confirmado(s)</b> entram no sorteio. O padrão é <b>grupos + eliminatória</b>: primeiro sorteia e forma os grupos (grupos de 4, todos contra todos no grupo); os classificados de cada grupo formam as eliminatórias depois, pelo botão no Chaveamento. Cabeça de chave só existe se você marcar em Inscrições — ninguém vem marcado automaticamente.`}
     ${existentes?`<br>⚠ Já existem ${existentes} partida(s) nesta categoria — confirmar um novo sorteio apaga as partidas atuais dela.`:""}</p>
-    <div class="row" style="margin-top:12px"><button class="btn" id="btnSortear" ${confirmados.length<2?"disabled":""}>🎲 Sortear (prévia)</button>
-    ${confirmados.length<2?'<span class="mut">Confirme pelo menos 2 times em Inscrições.</span>':""}</div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="btnSortear" ${confirmados.length<(isResenhaCat(cat)?4:2)?"disabled":""}>🎲 Sortear (prévia)</button>
+    ${confirmados.length<(isResenhaCat(cat)?4:2)?`<span class="mut">Confirme pelo menos ${isResenhaCat(cat)?"4 jogadores individuais":"2 times"} em Inscrições.</span>`:""}</div>
     ${confirmados.length?`<p class="mut" style="margin-top:12px">${confirmados.map(t=>esc(t.nome)+(t.cabeca_de_chave?" ⭐":"")).join(" · ")}</p>`:""}
   </div>
   <div id="previewArea"></div>`}`;
@@ -975,7 +1136,9 @@ function renderPreview(){
   const gruposPrev=[...new Set(preview.partidas.map(p=>p.grupo).filter(Boolean))].sort();
   const compGrupos=gruposPrev.map(g=>{const ids=[...new Set(preview.partidas.filter(p=>p.grupo===g).flatMap(p=>[p.time1_id,p.time2_id]).filter(Boolean))];
     return `<div class="card" style="margin-bottom:10px"><h3>${esc(g)}</h3><p class="mut" style="margin-top:6px">${ids.map(id=>esc(timeNome(id))).join(" · ")}</p></div>`}).join("");
-  area.innerHTML=`<div class="banner" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a5f">👀 <b>Prévia do sorteio</b> — nada foi salvo ainda. Confira e confirme, ou descarte e sorteie de novo.</div>${compGrupos}
+  const folgasPrev=preview.partidas._folgas||[];
+  const folgasHTML=folgasPrev.some(f=>f.length)?`<div class="card" style="margin-bottom:10px"><h3>Folgas por rodada</h3><p class="mut" style="margin-top:6px">${folgasPrev.map((f,i)=>f.length?("Rodada "+(i+1)+": "+f.map(esc).join(", ")):"").filter(Boolean).join(" · ")}</p></div>`:"";
+  area.innerHTML=`<div class="banner" style="background:#eff6ff;border-color:#93c5fd;color:#1e3a5f">👀 <b>Prévia do sorteio</b> — nada foi salvo ainda. Confira e confirme, ou descarte e sorteie de novo.</div>${folgasHTML}${compGrupos}
   ${fases.map(f=>`<h3 class="faseTitle">${esc(f)}</h3>`+preview.partidas.filter(p=>(p.fase+(p.grupo?" · "+p.grupo:""))===f).sort(cmpPartidas).map(p=>matchHTML({...p,id:"prev"},false)).join("")).join("")}
   <div class="row" style="margin-top:16px"><button class="btn ok" id="btnConfirmarSorteio">✔ Confirmar sorteio</button>
   <button class="btn ghost" id="btnDescartar">Descartar prévia</button></div>`;
@@ -985,9 +1148,45 @@ function renderPreview(){
     try{
       const del=await sb.from("partidas").delete().eq("categoria_id",preview.catId);
       if(del.error)throw del.error;
-      let ins=await sb.from("partidas").insert(preview.partidas);
+      let partidasSalvar=preview.partidas;
+      if(preview.partidas.some(x=>x._dupla1)){
+        // Resenha: apaga duplas temporárias antigas e cria as novas (A + B)
+        const antigas=D.times.filter(t=>t.categoria_id===preview.catId&&isResenhaTemp(t));
+        for(const antiga of antigas)await sb.from("times").delete().eq("id",antiga.id);
+        const duplasMap=new Map();
+        preview.partidas.forEach(x=>{[x._dupla1,x._dupla2].forEach(d=>{
+          const k=[...d].sort().join("|");if(!duplasMap.has(k))duplasMap.set(k,d);
+        })});
+        const payloads=[...duplasMap.values()].map(d=>{
+          const j1=timeById(d[0]),j2=timeById(d[1]);
+          return{categoria_id:preview.catId,nome:(j1?.nome||"?")+" + "+(j2?.nome||"?"),
+            jogador1:j1?.nome||null,jogador2:j2?.nome||null,jogador1_id:d[0],jogador2_id:d[1],
+            resenha_temp:true,status:"resenha_temp",pago:false,checkin:false,
+            observacoes:"[RESENHA] Dupla temporária da rodada (não é inscrição)."};
+        });
+        let tr=await sb.from("times").insert(payloads).select();
+        if(tr.error&&/column|schema/i.test(tr.error.message||"")){
+          tr=await sb.from("times").insert(payloads.map(({jogador1_id,jogador2_id,resenha_temp,observacoes,...rest})=>({...rest,observacoes:"[RESENHA] Dupla temporária da rodada (não é inscrição)."}))).select();
+        }
+        if(tr.error)throw tr.error;
+        const idPorDupla=new Map();
+        (tr.data||[]).forEach(t=>{
+          if(t.jogador1_id&&t.jogador2_id){idPorDupla.set([t.jogador1_id,t.jogador2_id].sort().join("|"),t.id);return}
+          const d=[...duplasMap.entries()].find(([,ids])=>{
+            const nomes=ids.map(id=>timeById(id)?.nome).sort().join("|");
+            return nomes===[t.jogador1,t.jogador2].sort().join("|");
+          });
+          if(d)idPorDupla.set(d[0],t.id);
+        });
+        partidasSalvar=preview.partidas.map(x=>{
+          const{_dupla1,_dupla2,...rest}=x;
+          return{...rest,time1_id:idPorDupla.get([..._dupla1].sort().join("|")),time2_id:idPorDupla.get([..._dupla2].sort().join("|"))};
+        });
+        if(partidasSalvar.some(x=>!x.time1_id||!x.time2_id))throw new Error("Não foi possível criar as duplas temporárias da resenha. Tente confirmar de novo.");
+      }
+      let ins=await sb.from("partidas").insert(partidasSalvar);
       if(ins.error&&/column|schema/i.test(ins.error.message||"")){
-        ins=await sb.from("partidas").insert(preview.partidas.map(({grupo,...rest})=>rest));
+        ins=await sb.from("partidas").insert(partidasSalvar.map(({grupo,...rest})=>rest));
       }
       if(ins.error)throw ins.error;
       preview=null;toast("Sorteio confirmado ✔ Partidas criadas.");selCatChave=selCatSorteio;tab="chaveamento";await refresh();
@@ -1004,11 +1203,11 @@ function vChaveamento(m){
   const fases=fasesOrdenadas(partidas);
   const catChave=catById(selCatChave);
   const gruposJogos=partidas.filter(p=>/grupos/i.test(p.fase||""));
-  const temElim=partidas.some(p=>!/grupos|todos contra todos/i.test(p.fase||""));
+  const temElim=partidas.some(p=>!/grupos|todos contra todos|resenha/i.test(p.fase||""));
   const gruposNomes=[...new Set(gruposJogos.map(p=>p.grupo).filter(Boolean))].sort();
   const gruposFim=gruposJogos.length&&gruposJogos.every(p=>p.status==="finalizada");
   const porGrupo=catChave?.classificados_por_grupo||2;
-  const standingsHTML=gruposNomes.length?`<h3 class="faseTitle">Classificação dos grupos</h3><div class="grid g2" style="margin-bottom:8px">${gruposNomes.map(g=>{
+  const standingsHTML=isResenhaCat(catChave)?`<h3 class="faseTitle">🤝 Classificação individual — Resenha Amigos</h3><div class="card" style="margin-bottom:16px">${tabelaResenhaHTML(selCatChave)}</div>`:gruposNomes.length?`<h3 class="faseTitle">Classificação dos grupos</h3><div class="grid g2" style="margin-bottom:8px">${gruposNomes.map(g=>{
     const tab=classificacaoGrupo(selCatChave,g,partidas);
     return `<div class="card"><h3>${esc(g)}</h3><div class="tableWrap" style="margin-top:8px"><table><thead><tr><th>#</th><th>Time</th><th>V</th><th>Saldo sets</th><th>Saldo pts</th></tr></thead><tbody>
     ${tab.map((x,i)=>`<tr style="${i<porGrupo?"background:#fff7ed;font-weight:700":""}"><td>${i+1}º</td><td>${esc(x.time.nome)}${i<porGrupo?' <span class="pill orange">Classifica</span>':""}</td><td>${x.v}</td><td>${x.sf-x.sc>=0?"+":""}${x.sf-x.sc}</td><td>${x.pf-x.pc>=0?"+":""}${x.pf-x.pc}</td></tr>`).join("")}
@@ -1096,7 +1295,7 @@ async function salvarPlacar(finalizar,vencedorForcado){
   if(r.error){toast(r.error.message,true);return}
   if(finalizar){
     const p=D.partidas.find(x=>x.id===s.id);
-    const avancavel=p&&!/grupos|todos contra todos|perdedores/i.test(p.fase||"");
+    const avancavel=p&&!/grupos|todos contra todos|perdedores|resenha/i.test(p.fase||"");
     if(avancavel){
       const next=D.partidas.find(x=>x.categoria_id===p.categoria_id&&x.rodada===p.rodada+1&&x.ordem===Math.ceil(p.ordem/2)&&!/perdedores/i.test(x.fase||""));
       if(next){const upd=p.ordem%2===1?{time1_id:vencedor}:{time2_id:vencedor};await sb.from("partidas").update(upd).eq("id",next.id)}
@@ -1119,15 +1318,58 @@ function calcularClassificacao(catId){
   });
   return Object.values(stats).sort((x,y)=>y.v-x.v||(y.sf-y.sc)-(x.sf-x.sc)||(y.pf-y.pc)-(x.pf-x.pc)||x.time.nome.localeCompare(y.time.nome));
 }
+function jogadoresDaDuplaResenha(temp,catId){
+  if(!temp)return[];
+  if(temp.jogador1_id&&temp.jogador2_id)return[temp.jogador1_id,temp.jogador2_id];
+  const individuais=D.times.filter(t=>t.categoria_id===catId&&!isResenhaTemp(t));
+  return[temp.jogador1,temp.jogador2].map(nome=>
+    individuais.find(t=>String(t.nome||"").trim().toLowerCase()===String(nome||"").trim().toLowerCase())?.id
+  ).filter(Boolean);
+}
+function calcularClassificacaoResenha(catId){
+  const stats={};
+  D.times.filter(t=>t.categoria_id===catId&&!isResenhaTemp(t)&&t.status!=="cancelado")
+    .forEach(t=>stats[t.id]={jogador:t,j:0,v:0,d:0,pts:0,sf:0,sc:0,pf:0,pc:0});
+  D.partidas.filter(p=>p.categoria_id===catId&&p.status==="finalizada"&&p.time1_id&&p.time2_id).forEach(p=>{
+    const lados=[
+      {ids:jogadoresDaDuplaResenha(timeById(p.time1_id),catId),sets:p.sets_time1||0,setsContra:p.sets_time2||0,venceu:p.vencedor_id===p.time1_id,hist:(p.historico_sets||[]).map(h=>h.wo?null:[h.t1||0,h.t2||0]).filter(Boolean),ptsFallback:p.pontos_time1||0,pcFallback:p.pontos_time2||0},
+      {ids:jogadoresDaDuplaResenha(timeById(p.time2_id),catId),sets:p.sets_time2||0,setsContra:p.sets_time1||0,venceu:p.vencedor_id===p.time2_id,hist:(p.historico_sets||[]).map(h=>h.wo?null:[h.t2||0,h.t1||0]).filter(Boolean),ptsFallback:p.pontos_time2||0,pcFallback:p.pontos_time1||0}
+    ];
+    lados.forEach(lado=>{
+      const pf=lado.hist.length?lado.hist.reduce((a,h)=>a+h[0],0):lado.ptsFallback;
+      const pc=lado.hist.length?lado.hist.reduce((a,h)=>a+h[1],0):lado.pcFallback;
+      lado.ids.forEach(id=>{const st=stats[id];if(!st)return;
+        st.j++;st.sf+=lado.sets;st.sc+=lado.setsContra;st.pf+=pf;st.pc+=pc;
+        if(lado.venceu){st.v++;st.pts+=3}else st.d++;
+      });
+    });
+  });
+  return Object.values(stats).sort((x,y)=>y.pts-x.pts||y.v-x.v||(y.pf-y.pc)-(x.pf-x.pc)||y.pf-x.pf||x.jogador.nome.localeCompare(y.jogador.nome));
+}
+function tabelaResenhaHTML(catId){
+  const tabela=calcularClassificacaoResenha(catId);
+  if(!tabela.length)return`<div class="empty"><b>Nenhum jogador ainda</b>Cadastre os jogadores individualmente em Inscrições.</div>`;
+  return`<div class="tableWrap"><table><thead><tr><th>#</th><th>Jogador</th><th>Pontos</th><th>Vitórias</th><th>Derrotas</th><th>Jogos</th><th>Pontos feitos</th><th>Saldo de pontos</th></tr></thead><tbody>
+  ${tabela.map((x,i)=>`<tr style="${i===0&&x.j?"background:#fff7ed;font-weight:700":""}"><td><b>${i+1}º</b></td><td><b>${esc(x.jogador.nome)}</b>${i===0&&x.j?' <span class="pill orange">Líder</span>':""}</td><td><b>${x.pts}</b></td><td>${x.v}</td><td>${x.d}</td><td>${x.j}</td><td>${x.pf} × ${x.pc}</td><td>${x.pf-x.pc>=0?"+":""}${x.pf-x.pc}</td></tr>`).join("")}
+  </tbody></table></div>
+  <p class="mut" style="margin-top:8px">Pontuação individual: <b>3 pontos por vitória</b> de cada jogador (a dupla muda a cada rodada). Desempate: vitórias, saldo de pontos e pontos feitos.</p>`;
+}
 function vClassificacao(m){
   if(!selCatClass&&D.categorias.length)selCatClass=D.categorias[0].id;
-  const tabela=selCatClass?calcularClassificacao(selCatClass):[];
-  const final=D.partidas.find(p=>p.categoria_id===selCatClass&&/final/i.test(p.fase||"")&&p.vencedor_id);
+  const catClass=catById(selCatClass);
+  const ehResenha=isResenhaCat(catClass);
+  const tabela=selCatClass&&!ehResenha?calcularClassificacao(selCatClass):[];
+  const tabelaResenha=ehResenha?calcularClassificacaoResenha(selCatClass):[];
+  const partidasResenha=ehResenha?D.partidas.filter(p=>p.categoria_id===selCatClass):[];
+  const resenhaFim=ehResenha&&partidasResenha.length>0&&partidasResenha.every(p=>p.status==="finalizada");
+  const final=ehResenha?null:D.partidas.find(p=>p.categoria_id===selCatClass&&/final/i.test(p.fase||"")&&p.vencedor_id);
   const medals=["🥇","🥈","🥉"];
   m.innerHTML=`<div class="pageHead"><h2>Classificação</h2></div>
   ${!D.categorias.length?`<div class="empty"><b>Sem categorias</b>Crie um torneio primeiro.</div>`:`
   <div class="filters"><select id="selCatCl">${D.categorias.map(c=>`<option value="${c.id}" ${selCatClass===c.id?"selected":""}>${esc(c.nome)} — ${esc(torById(c.torneio_id)?.nome||"")}</option>`).join("")}</select></div>
   ${final?`<div class="card" style="border:2px solid var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px"><div class="row"><span style="font-size:44px">🏆</span><div><span class="pill orange">Campeão</span><h3 style="font-size:38px">${esc(timeNome(final.vencedor_id))}</h3></div></div></div>`:""}
+  ${resenhaFim&&tabelaResenha.length?`<div class="card" style="border:2px solid var(--orange);background:linear-gradient(90deg,#fff7ed,#fff);margin-bottom:16px"><div class="row"><span style="font-size:44px">🏆</span><div><span class="pill orange">Campeão da Resenha Amigos</span><h3 style="font-size:38px">${esc(tabelaResenha[0].jogador.nome)}</h3><p class="mut">${tabelaResenha[0].pts} pontos · ${tabelaResenha[0].v} vitória(s) em ${tabelaResenha[0].j} jogo(s)</p></div></div></div>`:""}
+  ${ehResenha?`<h3 class="faseTitle">🤝 Classificação individual — Resenha Amigos</h3>${tabelaResenhaHTML(selCatClass)}`:""}
   ${tabela.length&&tabela.some(s=>s.j>0)?`
   <div class="podium">${tabela.slice(0,3).map((s,i)=>`<div class="card pod ${i===0?"first":""}"><div class="medal">${medals[i]}</div><b>${esc(s.time.nome)}</b><span class="mut">${s.v} vitória(s) · saldo de sets ${s.sf-s.sc>=0?"+":""}${s.sf-s.sc}</span></div>`).join("")}</div>
   <div class="tableWrap"><table><thead><tr><th>#</th><th>Time</th><th>Jogos</th><th>Vitórias</th><th>Derrotas</th><th>Sets</th><th>Saldo sets</th><th>Pontos</th><th>Saldo pontos</th></tr></thead><tbody>
@@ -1579,7 +1821,7 @@ async function pontSave(finalizar,vencedor){
 }
 async function pontAvancarVencedor(vencedor){
   const p=pont.partida;
-  if(!p||/grupos|todos contra todos|perdedores/i.test(p.fase||""))return;
+  if(!p||/grupos|todos contra todos|perdedores|resenha/i.test(p.fase||""))return;
   const{data:parts}=await sbPont.from("partidas").select("*").eq("categoria_id",p.categoria_id);
   if(!parts)return;
   const next=parts.find(x=>x.rodada===p.rodada+1&&x.ordem===Math.ceil(p.ordem/2)&&!/perdedores/i.test(x.fase||""));

@@ -73,6 +73,10 @@ nav::-webkit-scrollbar{display:none}
 .tabs{max-width:1240px;margin:0 auto;display:flex;gap:2px;padding:0 10px}
 .tab{background:none;border:none;color:#b8c9de;font-weight:700;font-size:14px;padding:13px 15px;white-space:nowrap;border-bottom:3px solid transparent}
 .tab.active{color:#fff;border-bottom-color:var(--orange)}
+.subnav{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:9px}
+.subtab{flex:1;min-width:100px;background:none;border:none;border-radius:7px;color:var(--mut);font-weight:800;font-size:14px;padding:11px 10px;white-space:nowrap}
+.subtab.active{background:var(--navy);color:#fff}
+@media(max-width:560px){.tab{padding:12px 10px;font-size:13px}.subtab{min-width:0;padding:10px 4px;font-size:13px}}
 main{max-width:1240px;margin:0 auto;padding:20px 16px 70px}
 .banner{background:#fffbeb;border:1.5px solid #fcd34d;color:#92400e;padding:13px 16px;border-radius:var(--r);margin-bottom:16px;font-size:14px;line-height:1.5}
 .banner code{background:#fef3c7;padding:1px 6px;border-radius:4px;font-weight:700}
@@ -267,8 +271,8 @@ const STATUS_TIME={pendente:"Pendente",confirmado:"Confirmado",espera:"Lista de 
 let user=null,profile=null,licenca=null,migrationMissing=false,adminUser=null;
 let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],config:null,licencas:[],dispositivos:[],profiles:[],juizes:[]};
 let pontuadorMigrationMissing=false;
-let tab="inicio",fTorneio="",fCategoria="",fStatus="",selCatSorteio="",selCatChave="",selCatClass="",preview=null;
-const TABS=[["inicio","Início"],["torneios","Torneios"],["categorias","Categorias"],["inscricoes","Inscrições"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["juizes","Juízes / Marcador"],["config","Configurações"]];
+let tab="inicio",torneioSub="torneios",fTorneio="",fCategoria="",fStatus="",selCatSorteio="",selCatChave="",selCatClass="",preview=null;
+const TABS=[["inicio","Início"],["torneios","Torneios"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["juizes","Juízes / Marcador"],["config","Configurações"]];
 function toast(msg,err){const t=document.createElement("div");t.className="toast"+(err?" errT":"");t.textContent=msg;$("#toasts").appendChild(t);setTimeout(()=>t.remove(),4200)}
 function deviceId(){let d=localStorage.getItem("trn_device");if(!d){d="dev-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);localStorage.setItem("trn_device",d)}return d}
 const catById=id=>D.categorias.find(c=>c.id===id);
@@ -388,8 +392,8 @@ function render(preserveScroll){
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   const m=$("#main");
   const banner=migrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração no Supabase.</b> Abra o SQL Editor do projeto e rode o arquivo <code>migracao-paridade.sql</code> para liberar Configurações, Financeiro e os campos novos. O restante do painel já funciona.</div>`:"";
-  const views={inicio:vInicio,torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,juizes:vJuizes,config:vConfig};
-  m.innerHTML=banner;views[tab](m);window.scrollTo(0,scrollY);
+  const views={inicio:vInicio,torneios:vTorneiosArea,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,juizes:vJuizes,config:vConfig};
+  m.innerHTML=banner;(views[tab]||vInicio)(m);window.scrollTo(0,scrollY);
 }
 async function refresh(){await loadAll();render()}
 
@@ -655,7 +659,14 @@ function gerarPinPartida(partidaId){
   },"Gerar PIN");
 }
 
-/* ---------- TORNEIOS ---------- */
+/* ---------- TORNEIOS (com submenus Categorias e Inscrições) ---------- */
+function vTorneiosArea(m){
+  const subs=[["torneios","Torneios"],["categorias","Categorias"],["inscricoes","Inscrições"]];
+  m.innerHTML=`<div class="subnav" role="tablist" aria-label="Submenus de Torneios">${subs.map(([k,l])=>`<button class="subtab ${torneioSub===k?"active":""}" data-sub="${k}">${l}</button>`).join("")}</div><div id="torneioSubView"></div>`;
+  m.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{torneioSub=b.dataset.sub;render()});
+  const sub=m.querySelector("#torneioSubView");
+  ({torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes}[torneioSub]||vTorneios)(sub);
+}
 function vTorneios(m){
   m.innerHTML=`<div class="pageHead"><h2>Torneios</h2><span class="sp"></span><button class="btn" id="novoTorneio">+ Novo torneio</button></div>
   ${D.torneios.length?`<div class="grid g2">${D.torneios.map(t=>{const cats=D.categorias.filter(c=>c.torneio_id===t.id);const times=D.times.filter(x=>cats.some(c=>c.id===x.categoria_id)&&!isResenhaTemp(x));

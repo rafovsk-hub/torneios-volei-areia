@@ -30,7 +30,7 @@ var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.setAttribute(
 body{font-family:Archivo,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
 h1,h2,h3,.cond{font-family:"Barlow Condensed",Archivo,sans-serif;letter-spacing:.02em}
 button{font-family:inherit;cursor:pointer}
-input,select,textarea{font-family:inherit;font-size:15px;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--r);width:100%;background:#fff;color:var(--ink)}
+input,select,textarea{font-family:inherit;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--r);width:100%;background:#fff;color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--orange);border-color:transparent}
 label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);display:block;margin-bottom:5px}
 .btn{background:var(--orange);color:#fff;border:none;padding:11px 18px;border-radius:var(--r);font-weight:800;font-size:14px;display:inline-flex;align-items:center;gap:7px;justify-content:center}
@@ -128,34 +128,44 @@ tr:last-child td{border-bottom:none}
 .scoreBoard .nm{font-weight:800;font-size:17px;min-height:44px}
 .pm{display:flex;gap:8px;justify-content:center}.pm button{width:52px;height:52px;font-size:26px;font-weight:900;border-radius:9px;border:none;background:var(--orange);color:#fff}
 .pm button.minus{background:#e2e8f0;color:var(--navy)}
-/* PONTUADOR (/pontuador, juiz/marcador no celular) */
-#pontuadorApp{min-height:100dvh;background:radial-gradient(900px 500px at 85% -10%,rgba(249,115,22,.35),transparent 60%),linear-gradient(160deg,#06162a,#0b2440 55%,#102f52);color:#fff;padding:18px 14px calc(22px + env(safe-area-inset-bottom))}
-.pontWrap{max-width:640px;margin:0 auto}
-.pontHead{text-align:center;margin:10px 0 18px}
-.pontHead h1{font-size:clamp(38px,11vw,58px);text-transform:uppercase;line-height:.95}
+/* PONTUADOR (/pontuador, juiz/marcador no celular) — mobile-first */
+html,body{overflow-x:hidden;max-width:100%}
+#pontuadorApp{min-height:100dvh;background:radial-gradient(900px 500px at 85% -10%,rgba(249,115,22,.35),transparent 60%),linear-gradient(160deg,#06162a,#0b2440 55%,#102f52);color:#fff;padding:calc(14px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));overflow-x:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.pontWrap{width:100%;max-width:720px;margin:0 auto;min-width:0}
+.pontHead{text-align:center;margin:6px 0 14px}
+.pontHead h1{font-size:clamp(34px,11vw,58px);text-transform:uppercase;line-height:.95;overflow-wrap:anywhere}
 .pontHead h1 .o{color:var(--orange);display:block}
-.pontCard{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:20px;backdrop-filter:blur(8px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
-.pinInput{font-family:"Barlow Condensed";font-size:52px;font-weight:700;letter-spacing:.45em;text-align:center;padding:10px 6px 10px 22px;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.25);color:#fff;border-radius:12px}
+.pontCard{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px 14px;backdrop-filter:blur(8px);box-shadow:0 24px 60px rgba(0,0,0,.35);min-width:0}
+.pinInput{font-family:"Barlow Condensed";font-size:52px;font-weight:700;letter-spacing:.45em;text-align:center;padding:10px 6px 10px 22px;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.25);color:#fff;border-radius:12px;min-height:76px}
 .pinInput:focus{outline:3px solid var(--orange)}
-.pontMeta{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:14px}
+.pontMeta{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:12px}
 .pontMeta .pill{background:rgba(255,255,255,.12);color:#fff}
 .pontMeta .pill.orange{background:var(--orange)}
-.pontGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.pontTeam{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-top:6px solid var(--orange);border-radius:14px;padding:16px 10px;text-align:center}
+.pontGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;perspective:900px}
+.pontGrid.trocando{animation:pontFlip .45s ease}
+@keyframes pontFlip{0%{transform:rotateY(0);opacity:1}45%{transform:rotateY(88deg);opacity:.35}55%{transform:rotateY(-88deg);opacity:.35}100%{transform:rotateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.pontGrid.trocando{animation:none}}
+.pontTeam{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-top:6px solid var(--orange);border-radius:14px;padding:14px 8px;text-align:center;min-width:0}
 .pontTeam.b{border-top-color:#38bdf8}
-.pontTeam .nm{font-weight:900;font-size:clamp(16px,4.6vw,21px);min-height:52px;display:flex;align-items:center;justify-content:center}
+.pontTeam .lado{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8}
+.pontTeam .nm{font-weight:900;font-size:clamp(15px,4.6vw,21px);min-height:50px;display:flex;align-items:center;justify-content:center;overflow-wrap:anywhere;line-height:1.15}
 .pontTeam .sets{font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#cbd5e1}
-.pontTeam .pts{font-family:"Barlow Condensed";font-size:clamp(84px,26vw,128px);font-weight:700;line-height:1;margin:4px 0 12px}
-.pontBtns{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
-.pontBtns button{border:none;border-radius:12px;font-weight:900;cursor:pointer;min-height:64px}
-.pontBtns .minus{background:rgba(255,255,255,.14);color:#fff;font-size:30px}
-.pontBtns .plus{background:var(--orange);color:#fff;font-size:22px;box-shadow:0 10px 24px rgba(249,115,22,.4)}
+.pontTeam .pts{font-family:"Barlow Condensed";font-size:clamp(76px,25vw,128px);font-weight:700;line-height:1;margin:2px 0 12px}
+.pontBtns{display:grid;grid-template-columns:minmax(52px,.8fr) minmax(0,1.6fr);gap:8px}
+.pontBtns button{border:none;border-radius:12px;font-weight:900;cursor:pointer;min-height:68px;min-width:52px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.pontBtns .minus{background:rgba(255,255,255,.14);color:#fff;font-size:32px}
+.pontBtns .plus{background:var(--orange);color:#fff;font-size:clamp(17px,5vw,22px);box-shadow:0 10px 24px rgba(249,115,22,.4);padding:6px 2px}
 .pontBtns .plus:active,.pontBtns .minus:active{transform:scale(.97)}
 .pontBtns button:disabled{opacity:.4}
-.pontActions{display:grid;gap:10px;margin-top:14px}
-.pontActions .btn{min-height:56px;font-size:16px;border-radius:12px}
+.pontTroca{width:100%;min-height:60px;margin-top:12px;border:2px dashed rgba(255,255,255,.4);background:rgba(255,255,255,.08);color:#fff;border-radius:12px;font-weight:900;font-size:17px;cursor:pointer;touch-action:manipulation}
+.pontTroca:active{transform:scale(.98);background:rgba(249,115,22,.35)}
+.pontActions{display:grid;gap:10px;margin-top:12px}
+.pontActions .btn{min-height:60px;font-size:16px;border-radius:12px;width:100%}
 .pontSync{text-align:center;color:#cbd5e1;font-size:13px;font-weight:700;margin-top:12px}
 .pinBig{font-family:"Barlow Condensed";font-size:40px;font-weight:700;letter-spacing:.3em;color:var(--navy)}
+#pontuadorApp .btn{min-height:56px}
+@media(max-width:380px){.pontGrid{gap:7px}.pontTeam{padding:12px 5px}.pontTeam .pts{font-size:clamp(64px,24vw,84px)}.pontBtns{gap:6px}.pontBtns .plus{font-size:16px}.pontCard{padding:16px 10px}}
+@media(orientation:landscape) and (max-height:560px){#pontuadorApp{padding-top:8px}.pontWrap{max-width:920px}.pontHead{margin:2px 0 8px}.pontHead h1{font-size:clamp(26px,6vh,40px)}.pontTeam{padding:10px 8px}.pontTeam .nm{min-height:34px}.pontTeam .pts{font-size:clamp(58px,22vh,104px);margin-bottom:8px}.pontBtns button{min-height:56px}.pontActions{grid-template-columns:1fr 1fr}.pontTroca{min-height:56px}}
 @media(max-width:820px){.loginWrap{grid-template-columns:1fr;gap:26px}.loginSub{display:none}.formGrid{grid-template-columns:1fr}.brand small{display:none}.badgeLic{display:none}.match .t{font-size:14.5px}.scoreBoard .pts{font-size:64px}}
 </style>
 </head>
@@ -1266,10 +1276,26 @@ function vJuizes(m){
 
 /* ---------- PONTUADOR (/pontuador, juiz no celular) ---------- */
 let pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,
-  sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false};
+  sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false,invertido:false,trocando:false};
 function pontManifest(){/* manifest proprio definido no <head> por rota */}
+function pontLadoKey(id){return "trn_pont_lado_"+id}
+function pontCarregarLado(){try{pont.invertido=!!pont.partida&&localStorage.getItem(pontLadoKey(pont.partida.id))==="invertido"}catch(e){pont.invertido=false}}
+function pontTrocarQuadra(){
+  if(!pont.partida||pont.trocando)return;
+  pont.trocando=true;
+  const grid=document.querySelector(".pontGrid");
+  const aplicar=()=>{
+    pont.invertido=!pont.invertido;
+    try{localStorage.setItem(pontLadoKey(pont.partida.id),pont.invertido?"invertido":"normal")}catch(e){}
+    pontDraw();
+    const g=document.querySelector(".pontGrid");if(g)g.classList.add("trocando");
+    setTimeout(()=>{pont.trocando=false;const g2=document.querySelector(".pontGrid");if(g2)g2.classList.remove("trocando")},480);
+    toast("🔄 Troca de quadra — placares invertidos de lado ✔");
+  };
+  if(grid&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){grid.classList.add("trocando");setTimeout(aplicar,200)}else aplicar();
+}
 function pontInstallHTML(){
-  return `<button class="btn navy ${deferredInstall?"":"hidden"}" id="pontInstallBtn" style="width:100%;min-height:52px;margin-top:12px">⬇ Instalar aplicativo do pontuador</button>
+  return `<button class="btn navy ${deferredInstall?"":"hidden"}" id="pontInstallBtn" style="width:100%;min-height:56px;margin-top:12px">⬇ Instalar aplicativo do pontuador</button>
   <p class="pontSync">Para instalar: toque em “Instalar” quando aparecer, ou no menu do navegador escolha <b>Adicionar à tela inicial</b>. O ícone abre direto nesta tela do PIN.</p>`;
 }
 function bindPontInstall(){
@@ -1327,7 +1353,7 @@ async function pontLoad(){
   const{data:p,error:pe}=await sbPont.from("partidas").select("*").eq("id",juiz.partida_id).maybeSingle();
   if(pe||!p){pont.partida=null;pontWaiting("O jogo atribuído não foi encontrado. Aguardando o organizador…");return}
   const mudouJogo=!pont.partida||pont.partida.id!==p.id;
-  pont.partida=p;
+  pont.partida=p;pontCarregarLado();
   const[catR,t1R,t2R]=await Promise.all([
     sbPont.from("categorias").select("*").eq("id",p.categoria_id).maybeSingle(),
     p.time1_id?sbPont.from("times").select("id,nome,jogador1,jogador2").eq("id",p.time1_id).maybeSingle():Promise.resolve({data:null}),
@@ -1356,7 +1382,7 @@ function pontWaiting(msg){
       <p style="color:#cbd5e1;font-weight:600">${esc(msg||"Você ainda não tem um jogo atribuído. Assim que o organizador atribuir, ele aparece aqui automaticamente.")}</p>
       <p class="pontSync">⏳ Aguardando… esta tela atualiza sozinha a cada poucos segundos.</p>
       ${pontInstallHTML()}
-      <button class="btn ghost" id="pontSair" style="width:100%;min-height:52px;margin-top:12px;background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3)">Sair / trocar PIN</button>
+      <button class="btn ghost" id="pontSair" style="width:100%;min-height:56px;margin-top:12px;background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3)">Sair / trocar PIN</button>
     </div>`;
   bindPontInstall();
   $("#pontSair").onclick=pontLogout;
@@ -1365,8 +1391,9 @@ function pontDraw(){
   const p=pont.partida,cat=pont.cat;
   const alvo=cat?.sets_para_vencer||1;
   const hist=pont.hist.map(h=>h.wo?"WO":h.t1+"×"+h.t2).join(" · ");
-  const team=(lado,time,sets,pts)=>`
+  const team=(lado,time,sets,pts,posicao)=>`
     <div class="pontTeam ${lado===2?"b":""}">
+      <div class="lado">${posicao}</div>
       <div class="nm">${esc(time?.nome||"A definir")}</div>
       <div class="sets">Sets ${sets}</div>
       <div class="pts">${pts}</div>
@@ -1386,30 +1413,30 @@ function pontDraw(){
       ${pont.finalizada?`<span class="pill" style="background:var(--ok)">✔ Finalizada</span>`:`<span class="pill" style="background:var(--bad)">● Ao vivo</span>`}
     </div>
     <div class="pontGrid">
-      ${team(1,pont.time1,pont.sets1,pont.pts1)}
-      ${team(2,pont.time2,pont.sets2,pont.pts2)}
+      ${pont.invertido?team(2,pont.time2,pont.sets2,pont.pts2,"◀ Lado esquerdo")+team(1,pont.time1,pont.sets1,pont.pts1,"Lado direito ▶"):team(1,pont.time1,pont.sets1,pont.pts1,"◀ Lado esquerdo")+team(2,pont.time2,pont.sets2,pont.pts2,"Lado direito ▶")}
     </div>
+    <button type="button" class="pontTroca" id="pontTroca">🔄 Troca de Quadra</button>
     ${hist?`<p class="pontSync">Sets anteriores: <b>${esc(hist)}</b></p>`:""}
     ${pont.finalizada?`
       <div class="pontCard" style="text-align:center;margin-top:14px">
         <div style="font-size:44px">🏆</div>
         <h2 style="text-transform:uppercase">Placar enviado ao painel ✔</h2>
-        <p style="color:#cbd5e1;font-weight:600;margin-top:6px">Vencedor: <b>${esc(p.vencedor_id===pont.time1?.id?pont.time1.nome:pont.time2?.nome||"")}</b> · Sets ${pont.sets1} × ${pont.sets2}</p>
+        <p style="color:#cbd5e1;font-weight:600;margin-top:6px">Vencedor: <b>${esc(p.vencedor_id===pont.time1?.id?pont.time1.nome:pont.time2?.nome||"")}</b> · Sets ${pont.invertido?pont.sets2+" × "+pont.sets1:pont.sets1+" × "+pont.sets2}</p>
         <p class="pontSync">Se o organizador atribuir outro jogo para você, ele aparece aqui automaticamente.</p>
       </div>`
     :`<div class="pontActions">
-        <button class="btn navy" id="pontFecharSet" style="background:#fff;color:var(--navy)">✔ Fechar set (${pont.pts1} × ${pont.pts2})</button>
+        <button class="btn navy" id="pontFecharSet" style="background:#fff;color:var(--navy)">✔ Fechar set (${pont.invertido?pont.pts2+" × "+pont.pts1:pont.pts1+" × "+pont.pts2})</button>
         <button class="btn" id="pontFinalizar">🏆 Finalizar partida e enviar placar</button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <button class="btn ghost" id="pontWo1" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:48px">WO ${esc(pont.time1?.nome||"")}</button>
-          <button class="btn ghost" id="pontWo2" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:48px">WO ${esc(pont.time2?.nome||"")}</button>
+          ${pont.invertido?`<button class="btn ghost" id="pontWo2" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:56px">WO ${esc(pont.time2?.nome||"")}</button><button class="btn ghost" id="pontWo1" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:56px">WO ${esc(pont.time1?.nome||"")}</button>`:`<button class="btn ghost" id="pontWo1" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:56px">WO ${esc(pont.time1?.nome||"")}</button><button class="btn ghost" id="pontWo2" style="background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3);min-height:56px">WO ${esc(pont.time2?.nome||"")}</button>`}
         </div>
       </div>`}
     <p class="pontSync" id="pontSyncMsg">${pont.saving?"💾 Salvando placar…":"✔ Placar sincronizado com o painel"}</p>
     ${pontInstallHTML()}
-    <button class="btn ghost" id="pontSair" style="width:100%;min-height:48px;margin-top:10px;background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3)">Sair / trocar PIN</button>`;
+    <button class="btn ghost" id="pontSair" style="width:100%;min-height:56px;margin-top:10px;background:transparent;color:#cbd5e1;border-color:rgba(255,255,255,.3)">Sair / trocar PIN</button>`;
   bindPontInstall();
   $("#pontSair").onclick=pontLogout;
+  const troca=$("#pontTroca");if(troca)troca.onclick=pontTrocarQuadra;
   document.querySelectorAll("[data-pont-pm]").forEach(b=>b.onclick=()=>{
     const[lado,d]=b.dataset.pontPm.split(",").map(Number);
     if(lado===1)pont.pts1=Math.max(0,pont.pts1+d);else pont.pts2=Math.max(0,pont.pts2+d);
@@ -1488,7 +1515,7 @@ function pontStartPoll(){
 function pontStopPoll(){if(pont.pollTimer){clearInterval(pont.pollTimer);pont.pollTimer=null}}
 function pontLogout(){
   pontStopPoll();localStorage.removeItem("trn_pont_pin");
-  pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false};
+  pont={juiz:null,partida:null,cat:null,torneio:null,time1:null,time2:null,sets1:0,sets2:0,pts1:0,pts2:0,hist:[],saving:false,pending:false,pollTimer:null,finalizada:false,invertido:false,trocando:false};
   pontPinScreen();
 }
 async function bootPontuador(){

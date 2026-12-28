@@ -496,6 +496,7 @@ async function apagarTorneioDemo(){
 }
 function matchHTML(p,actions){
   const done=p.status==="finalizada",live=p.status==="ao_vivo";
+  const juizPin=(D.juizes||[]).find(j=>j.ativo&&j.partida_id===p.id);
   const sets=(p.historico_sets||[]).map(s=>s.wo?"WO":s.t1+"×"+s.t2).join(" · ");
   return `<div class="match ${live?"live":done?"done":""}">
     <div class="t ${p.vencedor_id&&p.vencedor_id===p.time1_id?"winner":""}">${esc(timeNome(p.time1_id))}</div>
@@ -508,9 +509,11 @@ function matchHTML(p,actions){
       ${p.quadra?`<span class="pill">🏐 ${esc(p.quadra)}</span>`:""}
       ${live?`<span class="mut">Set atual: <b>${p.pontos_time1||0} × ${p.pontos_time2||0}</b></span>`:""}
       ${sets?`<span class="mut">${esc(sets)}</span>`:""}
+      ${actions&&juizPin?`<span class="pill orange">📱 PIN ${esc(juizPin.pin)} · ${esc(juizPin.nome)}</span>`:""}
       ${actions?`<span style="flex:1"></span>
         ${!done&&p.time1_id&&p.time2_id?`<button class="btn sm" data-placar="${p.id}">Placar</button>
-        <button class="btn sm ghost" data-chamar="${p.id}">Chamar p/ quadra</button>`:""}
+        <button class="btn sm ghost" data-chamar="${p.id}">Chamar p/ quadra</button>
+        <button class="btn sm navy" data-pin-partida="${p.id}">📱 Gerar PIN do pontuador</button>`:""}
         ${done?`<button class="btn sm ghost" data-limpar="${p.id}">Limpar resultado</button>`:""}`:""}
     </div></div>`;
 }
@@ -518,6 +521,56 @@ function bindMatchButtons(root){
   root.querySelectorAll("[data-placar]").forEach(b=>b.onclick=()=>openPlacar(b.dataset.placar));
   root.querySelectorAll("[data-chamar]").forEach(b=>b.onclick=()=>chamarQuadra(b.dataset.chamar));
   root.querySelectorAll("[data-limpar]").forEach(b=>b.onclick=()=>limparResultado(b.dataset.limpar));
+  root.querySelectorAll("[data-pin-partida]").forEach(b=>b.onclick=()=>gerarPinPartida(b.dataset.pinPartida));
+}
+async function copiarTexto(txt,msg){
+  try{await navigator.clipboard.writeText(txt);toast(msg||"Copiado ✔")}catch(e){toast(txt)}
+}
+function mostrarPinPartida(juiz,partida){
+  const link=location.origin+"/pontuador";
+  openModal("PIN do pontuador",`
+    <p class="mut" style="text-align:center">${esc(juiz.nome)} · ${esc(partidaLabel(partida))}</p>
+    <div class="pinBig" style="text-align:center;font-size:64px;margin:14px 0">${esc(juiz.pin)}</div>
+    <p class="mut" style="text-align:center">O juiz abre <b>${esc(link)}</b> no celular, digita só esse PIN e já cai neste jogo.</p>
+    <div class="row" style="justify-content:center;margin-top:18px">
+      <button type="button" class="btn sm" id="pinCopy">Copiar PIN</button>
+      <button type="button" class="btn sm ghost" id="pinCopyLink">Copiar link /pontuador</button>
+      <button type="button" class="btn sm ghost" id="pinCopyTudo">Copiar PIN + link</button>
+      <button type="button" class="btn sm danger" id="pinRegen">Gerar novo PIN</button>
+    </div>`,null);
+  const cancel=$("#modalCancel");if(cancel)cancel.textContent="Fechar";
+  $("#pinCopy").onclick=()=>copiarTexto(String(juiz.pin),"PIN copiado ✔");
+  $("#pinCopyLink").onclick=()=>copiarTexto(link,"Link do pontuador copiado ✔");
+  $("#pinCopyTudo").onclick=()=>copiarTexto(`Pontuador: ${link}\nPIN: ${juiz.pin}`,"PIN + link copiados ✔");
+  $("#pinRegen").onclick=async e=>{
+    if(pontuadorMigrationMissing){toast("Falta rodar a migração do pontuador (migracao-pontuador.sql) no Supabase.",true);return}
+    e.target.disabled=true;e.target.textContent="Gerando…";
+    const pin=gerarPinJuiz();
+    const{data,error}=await sb.from("juizes").update({pin}).eq("id",juiz.id).select().single();
+    if(error){toast(error.message,true);e.target.disabled=false;e.target.textContent="Gerar novo PIN";return}
+    toast("Novo PIN gerado: "+pin);
+    await refresh();
+    mostrarPinPartida(data||{...juiz,pin},partida);
+  };
+}
+function gerarPinPartida(partidaId){
+  if(pontuadorMigrationMissing){toast("Falta rodar a migração do pontuador (migracao-pontuador.sql) no Supabase para gerar PIN.",true);return}
+  const partida=D.partidas.find(x=>x.id===partidaId);
+  if(!partida||!partida.time1_id||!partida.time2_id){toast("Esta partida ainda não tem os dois times definidos.",true);return}
+  const existente=(D.juizes||[]).find(j=>j.ativo&&j.partida_id===partidaId);
+  if(existente){mostrarPinPartida(existente,partida);return}
+  openModal("Gerar PIN do pontuador",`<div class="formGrid">
+    ${fld("Nome do juiz / marcador","nome","Marcador","text","full")}</div>
+    <p class="mut" style="margin-top:12px">${esc(partidaLabel(partida))}<br>Será gerado um <b>PIN de 4 números</b> vinculado a esta partida.</p>`,
+  async fd=>{
+    const nome=String(fd.get("nome")||"").trim()||"Marcador";
+    const pin=gerarPinJuiz();
+    const{data,error}=await sb.from("juizes").insert({nome,pin,partida_id:partidaId,ativo:true}).select().single();
+    if(error)throw error;
+    toast(`PIN gerado ✔ ${nome}: ${pin}`);
+    await refresh();
+    setTimeout(()=>mostrarPinPartida(data||{nome,pin,partida_id:partidaId,ativo:true},partida),80);
+  },"Gerar PIN");
 }
 
 /* ---------- TORNEIOS ---------- */

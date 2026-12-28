@@ -80,6 +80,15 @@ nav::-webkit-scrollbar{display:none}
 main{max-width:1240px;margin:0 auto;padding:20px 16px 70px}
 .banner{background:#fffbeb;border:1.5px solid #fcd34d;color:#92400e;padding:13px 16px;border-radius:var(--r);margin-bottom:16px;font-size:14px;line-height:1.5}
 .banner code{background:#fef3c7;padding:1px 6px;border-radius:4px;font-weight:700}
+.updateBar{margin:12px auto 0;max-width:1180px;background:linear-gradient(95deg,var(--navy),var(--navy2));color:#fff;border:1.5px solid rgba(249,115,22,.65);border-radius:9px;padding:13px 16px;box-shadow:0 8px 24px rgba(11,36,64,.22)}
+.updateBarTop{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.updateBarText{flex:1;min-width:220px}
+.updateBarText b{display:block;font-size:16px}
+.updateBarText small{display:block;color:#cbd5e1;margin-top:2px;line-height:1.4}
+.updateProgress{height:10px;background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden;margin-top:11px}
+.updateProgressFill{height:100%;width:0;background:linear-gradient(90deg,var(--orange),#fbbf24);border-radius:99px;transition:width .35s ease}
+.updateBar .btn{min-height:44px}
+@media(max-width:560px){.updateBar{margin-left:10px;margin-right:10px}.updateBar .btn{width:100%}}
 .pageHead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .pageHead h2{font-size:36px;text-transform:uppercase;color:var(--navy)}
 .pageHead .sp{flex:1}
@@ -244,6 +253,13 @@ html,body{overflow-x:hidden;max-width:100%}
     </div>
     <nav><div class="tabs" id="tabs"></div></nav>
   </header>
+  <div class="updateBar hidden" id="updateBar" role="status" aria-live="polite">
+    <div class="updateBarTop">
+      <div class="updateBarText"><b id="updateTitle">Nova atualização disponível</b><small id="updateText">Baixando a atualização…</small></div>
+      <button class="btn" id="updateNowBtn" disabled>Baixando…</button>
+    </div>
+    <div class="updateProgress" role="progressbar" aria-label="Progresso do download da atualização" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="updateProgress"><div class="updateProgressFill" id="updateProgressFill"></div></div>
+  </div>
   <div class="banner hidden" id="offlineBanner" style="margin:12px auto 0;max-width:1180px"></div>
   <main id="main"></main>
 </div>
@@ -494,7 +510,98 @@ $("#licenceLogout").addEventListener("click",doLogout);
 let deferredInstall=null;
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("#installBtn").classList.remove("hidden");const pb=$("#pontInstallBtn");if(pb)pb.classList.remove("hidden")});
 $("#installBtn").addEventListener("click",async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$("#installBtn").classList.add("hidden")}});
-if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* ---------- ATUALIZAÇÃO DO PAINEL: barra + progresso de download ---------- */
+const APP_VERSION="2026.12.28.2";
+let swRegistration=null,swWaitingWorker=null,swUpdateReady=false,swUpdating=false,swReloading=false,swProgressTimer=null,swProgressValue=0;
+function setUpdateProgress(pct){
+  swProgressValue=Math.max(swProgressValue,Math.min(100,Math.round(pct||0)));
+  const fill=$("#updateProgressFill"),bar=$("#updateProgress");
+  if(fill)fill.style.width=swProgressValue+"%";
+  if(bar)bar.setAttribute("aria-valuenow",String(swProgressValue));
+}
+function showUpdateBar(ready,pct){
+  if(IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE)return;
+  const bar=$("#updateBar");if(!bar)return;
+  bar.classList.remove("hidden");
+  if(typeof pct==="number")setUpdateProgress(pct);
+  const title=$("#updateTitle"),text=$("#updateText"),btn=$("#updateNowBtn");
+  if(ready){
+    swUpdateReady=true;setUpdateProgress(100);
+    if(swProgressTimer){clearInterval(swProgressTimer);swProgressTimer=null}
+    title.textContent="Atualização pronta";
+    text.textContent="Nova atualização disponível e já baixada neste aparelho. Toque para aplicar.";
+    btn.disabled=false;btn.textContent="Atualizar agora";
+  }else{
+    title.textContent="Nova atualização disponível";
+    text.textContent="Baixando a atualização… "+swProgressValue+"%";
+    btn.disabled=true;btn.textContent="Baixando…";
+  }
+}
+function startUpdateProgress(){
+  if(IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE)return;
+  showUpdateBar(false,Math.max(8,swProgressValue));
+  if(swProgressTimer||swUpdateReady)return;
+  swProgressTimer=setInterval(()=>{
+    if(swUpdateReady){clearInterval(swProgressTimer);swProgressTimer=null;return}
+    const next=swProgressValue<55?swProgressValue+7:swProgressValue<80?swProgressValue+4:swProgressValue<92?swProgressValue+1:92;
+    showUpdateBar(false,next);
+  },350);
+}
+function trackInstallingWorker(worker){
+  if(!worker)return;
+  const hadController=!!navigator.serviceWorker.controller;
+  if(hadController)startUpdateProgress();
+  worker.addEventListener("statechange",()=>{
+    if(worker.state==="installed"&&navigator.serviceWorker.controller){
+      swWaitingWorker=worker;showUpdateBar(true,100);
+    }else if(worker.state==="redundant"&&!swUpdateReady){
+      if(swProgressTimer){clearInterval(swProgressTimer);swProgressTimer=null}
+      const bar=$("#updateBar");if(bar)bar.classList.add("hidden");
+    }
+  });
+  if(worker.state==="installed"&&navigator.serviceWorker.controller){swWaitingWorker=worker;showUpdateBar(true,100)}
+}
+async function checkForAppUpdate(){
+  if(!swRegistration||!navigator.onLine)return;
+  try{
+    const r=await fetch("sw.js?check="+Date.now(),{cache:"no-store"});
+    if(r.ok){
+      const txt=await r.text();
+      const m=txt.match(/SW_VERSION\s*=\s*"([^"]+)"/);
+      if(m&&m[1]!==APP_VERSION&&navigator.serviceWorker.controller)startUpdateProgress();
+    }
+  }catch(e){}
+  try{await swRegistration.update()}catch(e){}
+  if(swRegistration.waiting&&navigator.serviceWorker.controller){swWaitingWorker=swRegistration.waiting;showUpdateBar(true,100)}
+  else if(swRegistration.installing)trackInstallingWorker(swRegistration.installing);
+}
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.addEventListener("message",e=>{
+    const d=e.data||{};
+    if(d.type==="UPDATE_PROGRESS"&&navigator.serviceWorker.controller)showUpdateBar(false,Number(d.percent)||0);
+  });
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(swUpdating&&!swReloading){swReloading=true;location.reload()}
+  });
+  const updateBtn=$("#updateNowBtn");
+  if(updateBtn)updateBtn.addEventListener("click",async()=>{
+    const worker=swWaitingWorker||swRegistration?.waiting;
+    if(!worker){startUpdateProgress();await checkForAppUpdate();return}
+    swUpdating=true;updateBtn.disabled=true;updateBtn.textContent="Atualizando…";
+    $("#updateText").textContent="Aplicando a atualização…";
+    worker.postMessage({type:"SKIP_WAITING"});
+    setTimeout(()=>{if(!swReloading){swReloading=true;location.reload()}},4000);
+  });
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
+    swRegistration=reg;
+    if(reg.waiting&&navigator.serviceWorker.controller){swWaitingWorker=reg.waiting;showUpdateBar(true,100)}
+    if(reg.installing)trackInstallingWorker(reg.installing);
+    reg.addEventListener("updatefound",()=>trackInstallingWorker(reg.installing));
+    checkForAppUpdate();
+    setInterval(checkForAppUpdate,60000);
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForAppUpdate()});
+  }).catch(()=>{});
+}
 
 /* ---------- DADOS ---------- */
 async function loadAll(){

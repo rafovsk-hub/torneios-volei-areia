@@ -378,16 +378,50 @@ async function enterApp(){
   $("#app").classList.remove("hidden");
   $("#tabs").innerHTML=TABS.map(([k,l])=>`<button class="tab" data-tab="${k}">${l}</button>`).join("");
   document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{tab=b.dataset.tab;render()}));
-  await loadAll();render();
+  await loadAll();render();startRealtimeSync();
 }
-function render(){
+function render(preserveScroll){
+  const scrollY=preserveScroll?window.scrollY:0;
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   const m=$("#main");
   const banner=migrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração no Supabase.</b> Abra o SQL Editor do projeto e rode o arquivo <code>migracao-paridade.sql</code> para liberar Configurações, Financeiro e os campos novos. O restante do painel já funciona.</div>`:"";
   const views={inicio:vInicio,torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,juizes:vJuizes,config:vConfig};
-  m.innerHTML=banner;views[tab](m);window.scrollTo(0,0);
+  m.innerHTML=banner;views[tab](m);window.scrollTo(0,scrollY);
 }
 async function refresh(){await loadAll();render()}
+
+/* ---------- TEMPO REAL: placar do Pontuador -> painel ---------- */
+let realtimeChannel=null,painelPollTimer=null,syncingPartidas=false,pendingSync=false;
+const modalAberto=()=>$("#modalBack").classList.contains("open");
+const assinaturaPartidas=rows=>JSON.stringify((rows||[]).map(p=>[p.id,p.categoria_id,p.fase,p.grupo,p.rodada,p.ordem,p.quadra,p.time1_id,p.time2_id,p.sets_time1,p.sets_time2,p.pontos_time1,p.pontos_time2,p.vencedor_id,p.status,p.final_3_sets,JSON.stringify(p.historico_sets||[])]));
+async function syncPartidas(){
+  if(IS_ADMIN_ROUTE||IS_PONTUADOR_ROUTE||!user)return;
+  if(modalAberto()){pendingSync=true;return}
+  if(syncingPartidas){pendingSync=true;return}
+  syncingPartidas=true;
+  try{
+    const{data,error}=await sb.from("partidas").select("*").order("ordem",{ascending:true});
+    if(!error&&data&&assinaturaPartidas(data)!==assinaturaPartidas(D.partidas)){
+      D.partidas=data;
+      // Re-renderiza só as telas de placar/fila, preservando aba, filtros e rolagem.
+      if(["inicio","chaveamento","classificacao"].includes(tab)&&!modalAberto())render(true);
+    }
+  }catch(e){/* polling tenta de novo em 3s */}
+  syncingPartidas=false;
+  if(pendingSync&&!modalAberto()){pendingSync=false;syncPartidas()}
+}
+function startRealtimeSync(){
+  if(realtimeChannel||painelPollTimer)return;
+  try{
+    realtimeChannel=sb.channel("painel-partidas-tempo-real")
+      .on("postgres_changes",{event:"*",schema:"public",table:"partidas"},()=>syncPartidas())
+      .on("postgres_changes",{event:"*",schema:"public",table:"juizes"},()=>syncPartidas())
+      .subscribe(status=>{if(status==="SUBSCRIBED")syncPartidas()});
+  }catch(e){realtimeChannel=null}
+  // Fallback: mesmo sem Realtime liberado no Supabase, o placar entra em até 3s.
+  painelPollTimer=setInterval(()=>{if(!document.hidden)syncPartidas()},3000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncPartidas()});
+}
 
 /* ---------- MODAL ---------- */
 function openModal(title,bodyHTML,onSubmit,submitLabel){
@@ -397,7 +431,7 @@ function openModal(title,bodyHTML,onSubmit,submitLabel){
   $("#modalCancel").onclick=closeModal;
   if(onSubmit)$("#modalForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("#modalOk");b.disabled=true;b.textContent="Salvando…";try{await onSubmit(new FormData(e.target));closeModal()}catch(err){toast(err.message||"Erro ao salvar.",true);b.disabled=false;b.textContent=submitLabel||"Salvar"}});
 }
-function closeModal(){$("#modalBack").classList.remove("open");$("#modalBox").innerHTML=""}
+function closeModal(){$("#modalBack").classList.remove("open");$("#modalBox").innerHTML="";if(pendingSync){pendingSync=false;setTimeout(syncPartidas,50)}}
 $("#modalBack").addEventListener("click",e=>{if(e.target.id==="modalBack")closeModal()});
 const fld=(label,name,val,type,extra)=>`<div class="${extra||""}"><label>${label}</label><input name="${name}" type="${type||"text"}" value="${esc(val??"")}" ${type==="number"?'step="any"':""}></div>`;
 const selFld=(label,name,val,opts,extra)=>`<div class="${extra||""}"><label>${label}</label><select name="${name}">${opts.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(val??"")?"selected":""}>${esc(l)}</option>`).join("")}</select></div>`;
@@ -1505,7 +1539,7 @@ async function pontFinalizar(vencedorForcado){
   }
 }
 async function pontSave(finalizar,vencedor){
-  if(pont.saving&&!finalizar)return true;
+  if(pont.saving&&!finalizar){pont.pending=true;return true}
   pont.saving=true;
   const msg=$("#pontSyncMsg");if(msg)msg.textContent="💾 Salvando placar…";
   const payload={sets_time1:pont.sets1,sets_time2:pont.sets2,pontos_time1:pont.pts1,pontos_time2:pont.pts2,
@@ -1518,8 +1552,13 @@ async function pontSave(finalizar,vencedor){
     const m2=$("#pontSyncMsg");if(m2)m2.textContent="⚠ Placar ainda não salvo — sem conexão";
     return false;
   }
-  pont.pending=false;
   if(pont.partida)Object.assign(pont.partida,payload);
+  // Se tocou +1/-1 enquanto salvava, salva de novo com o placar mais novo.
+  const mudouDurante=pont.pts1!==payload.pontos_time1||pont.pts2!==payload.pontos_time2
+    ||pont.sets1!==payload.sets_time1||pont.sets2!==payload.sets_time2
+    ||JSON.stringify(pont.hist)!==JSON.stringify(payload.historico_sets||[]);
+  if(mudouDurante&&!finalizar){pont.pending=true;return pontSave(false)}
+  pont.pending=false;
   const m3=$("#pontSyncMsg");if(m3)m3.textContent="✔ Placar sincronizado com o painel";
   return true;
 }

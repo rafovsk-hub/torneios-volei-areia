@@ -151,6 +151,31 @@ tr:last-child td{border-bottom:none}
   </div>
 </section>
 
+
+<section id="adminLoginScreen" class="hidden">
+  <div class="loginWrap" style="grid-template-columns:1fr;max-width:560px">
+    <form class="glass" id="adminLoginForm">
+      <span class="selo"><span>ADMIN LICENÇAS</span></span>
+      <h2 style="margin-top:14px">Área do dono</h2>
+      <p>Acesso separado, só do dono do sistema. Use o login e a senha próprios do Admin Licenças — não é o login do painel de torneios.</p>
+      <div class="err hidden" id="adminLoginErr"></div>
+      <div class="field"><label for="adminEmail">E-mail do dono</label><input id="adminEmail" type="email" autocomplete="username" required placeholder="dono@email.com"></div>
+      <div class="field"><label for="adminPass">Senha do dono</label><input id="adminPass" type="password" autocomplete="current-password" required placeholder="••••••••"></div>
+      <button class="btn" id="adminLoginBtn" type="submit">Entrar no Admin Licenças</button>
+    </form>
+  </div>
+</section>
+
+<div id="adminApp" class="hidden">
+  <header>
+    <div class="hbar">
+      <div class="brand"><div class="ball">🔑</div><div><b>Admin Licenças</b><small>Área separada do dono do sistema</small></div></div>
+      <div class="hactions"><button class="hbtn" id="adminLogoutBtn">Sair</button></div>
+    </div>
+  </header>
+  <main id="adminMain"></main>
+</div>
+
 <div id="app" class="hidden">
   <header>
     <div class="hbar">
@@ -173,7 +198,9 @@ tr:last-child td{border-bottom:none}
 "use strict";
 const SB_URL="https://yeoatmmphntltecdaesv.supabase.co";
 const SB_KEY="sb_publishable_P3ZG9Z37kdIumY2pxsz6aw_gVXKfvba";
-const sb=window.supabase.createClient(SB_URL,SB_KEY);
+const IS_ADMIN_ROUTE=/\/admin\/?$/.test(location.pathname)||location.hash==="#admin";
+const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:"trn-painel-auth",persistSession:true,autoRefreshToken:true}});
+const sbAdmin=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:"trn-admin-licencas-auth",persistSession:true,autoRefreshToken:true}});
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -181,10 +208,10 @@ const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("pt-BR"):"—";
 const fmtDT=d=>d?new Date(d).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
 const FORMATO={eliminatoria:"Eliminatória simples",grupos:"Grupos + mata-mata",todos_contra_todos:"Todos contra todos",dupla:"Dupla eliminatória"};
 const STATUS_TIME={pendente:"Pendente",confirmado:"Confirmado",espera:"Lista de espera",cancelado:"Cancelado"};
-let user=null,profile=null,licenca=null,firstRun=false,migrationMissing=false;
+let user=null,profile=null,licenca=null,migrationMissing=false,adminUser=null;
 let D={torneios:[],categorias:[],times:[],partidas:[],pagamentos:[],config:null,licencas:[],dispositivos:[],profiles:[]};
 let tab="inicio",fTorneio="",fCategoria="",fStatus="",selCatSorteio="",selCatChave="",selCatClass="",preview=null;
-const TABS=[["inicio","Início"],["torneios","Torneios"],["categorias","Categorias"],["inscricoes","Inscrições"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["config","Configurações"],["licencas","Admin Licenças"]];
+const TABS=[["inicio","Início"],["torneios","Torneios"],["categorias","Categorias"],["inscricoes","Inscrições"],["sorteio","Sorteio"],["chaveamento","Chaveamento"],["classificacao","Classificação"],["financeiro","Financeiro"],["config","Configurações"]];
 function toast(msg,err){const t=document.createElement("div");t.className="toast"+(err?" errT":"");t.textContent=msg;$("#toasts").appendChild(t);setTimeout(()=>t.remove(),4200)}
 function deviceId(){let d=localStorage.getItem("trn_device");if(!d){d="dev-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);localStorage.setItem("trn_device",d)}return d}
 const catById=id=>D.categorias.find(c=>c.id===id);
@@ -215,7 +242,6 @@ async function afterLogin(){
 async function checkLicence(){
   let licencas=null;
   try{const r=await sb.from("licencas").select("*");if(r.error)throw r.error;licencas=r.data}catch(e){licencas=null}
-  if(licencas&&licencas.length===0){firstRun=true;licenca=null;return true}
   const stored=JSON.parse(localStorage.getItem("trn_lic")||"null");
   if(!stored)return false;
   if(licencas){
@@ -255,7 +281,7 @@ $("#licenceForm").addEventListener("submit",async e=>{
     const {data:up}=await sb.from("licencas").update({ativada_em:new Date().toISOString(),expira_em:expira}).eq("id",lic.id).select().single();
     if(up)atual=up;
   }
-  licenca=atual;firstRun=false;
+  licenca=atual;
   localStorage.setItem("trn_lic",JSON.stringify({chave:atual.chave,expira_em:atual.expira_em,vitalicia:atual.vitalicia}));
   $("#licenceScreen").classList.add("hidden");toast("Licença ativada neste aparelho ✔");enterApp();
 });
@@ -271,14 +297,13 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
 async function loadAll(){
   migrationMissing=false;
   const q=async(t,order)=>{let r=sb.from(t).select("*");if(order)r=r.order(order,{ascending:true});const{data,error}=await r;if(error){if(t==="configuracoes"||t==="pagamentos")migrationMissing=true;return t==="configuracoes"?null:[]}return data};
-  const [tor,cat,tim,par,pag,cfg,lic,dev,pro]=await Promise.all([
+  const [tor,cat,tim,par,pag,cfg,pro]=await Promise.all([
     q("torneios","data"),q("categorias","created_at"),q("times","created_at"),q("partidas","ordem"),
-    q("pagamentos","created_at"),q("configuracoes"),q("licencas","created_at"),q("licenca_dispositivos","created_at"),q("profiles","created_at")]);
-  D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:lic||[],dispositivos:dev||[],profiles:pro||[]};
+    q("pagamentos","created_at"),q("configuracoes"),q("profiles","created_at")]);
+  D={torneios:tor||[],categorias:cat||[],times:tim||[],partidas:par||[],pagamentos:pag||[],config:Array.isArray(cfg)?cfg[0]||null:cfg,licencas:[],dispositivos:[],profiles:pro||[]};
   if(D.config?.organizacao)$("#brandName").textContent=D.config.organizacao;
   const badge=$("#licBadge");
-  if(firstRun){badge.textContent="⚠ Primeiro acesso — gere a 1ª licença";badge.className="badgeLic warn"}
-  else if(licenca?.vitalicia){badge.textContent="Licença vitalícia ✔";badge.className="badgeLic"}
+  if(licenca?.vitalicia){badge.textContent="Licença vitalícia ✔";badge.className="badgeLic"}
   else if(licenca?.expira_em){const dias=Math.ceil((new Date(licenca.expira_em)-Date.now())/864e5);badge.textContent=(licenca.offline?"Offline · ":"")+"Licença: "+dias+" dia(s) restante(s)";badge.className="badgeLic"+(dias<=7?" warn":"")}
 }
 async function saveRow(table,payload,id,coreKeys){
@@ -301,7 +326,7 @@ function render(){
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   const m=$("#main");
   const banner=migrationMissing?`<div class="banner">⚠ <b>Falta rodar a migração no Supabase.</b> Abra o SQL Editor do projeto e rode o arquivo <code>migracao-paridade.sql</code> para liberar Configurações, Financeiro e os campos novos. O restante do painel já funciona.</div>`:"";
-  const views={inicio:vInicio,torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,config:vConfig,licencas:vLicencas};
+  const views={inicio:vInicio,torneios:vTorneios,categorias:vCategorias,inscricoes:vInscricoes,sorteio:vSorteio,chaveamento:vChaveamento,classificacao:vClassificacao,financeiro:vFinanceiro,config:vConfig};
   m.innerHTML=banner;views[tab](m);window.scrollTo(0,0);
 }
 async function refresh(){await loadAll();render()}
@@ -866,7 +891,7 @@ function vConfig(m){
   <h3 class="faseTitle">Usuários do painel</h3>
   <p class="mut" style="margin-bottom:12px">Novos usuários são criados no <b>Supabase Auth</b> (Authentication → Add user) e aparecem aqui após o primeiro acesso/perfil criado. Não há cadastro público no painel.</p>
   ${D.profiles.length?`<div class="tableWrap"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Aprovado</th></tr></thead><tbody>
-  ${D.profiles.map(p=>{const protegido=p.id===user.id||["super_admin","superadmin"].includes(p.role);
+  ${D.profiles.map(p=>{const protegido=p.id===user.id||["super_admin","superadmin","dono"].includes(p.role);
     return `<tr><td><b>${esc(p.nome||p.email||p.id.slice(0,8))}</b>${p.email&&p.nome?`<div class="mut">${esc(p.email)}</div>`:""}${p.id===user.id?' <span class="pill orange">você</span>':""}</td>
     <td><select data-role="${p.id}" ${protegido?"disabled":""} style="width:auto">
       ${[["organizador","Organizador"],["admin","Admin"],["super_admin","Super admin"]].map(([v,l])=>`<option value="${v}" ${p.role===v?"selected":""}>${l}</option>`).join("")}
@@ -896,7 +921,7 @@ function gerarChave(){
 }
 function vLicencas(m){
   m.innerHTML=`<div class="pageHead"><h2>Admin Licenças</h2><span class="sp"></span><button class="btn" id="novaLic">+ Gerar licença</button></div>
-  ${firstRun?`<div class="banner">👋 <b>Primeiro acesso:</b> ainda não existe nenhuma licença. Gere a primeira aqui e ative com ela neste aparelho — a partir daí o painel passa a pedir a chave.</div>`:""}
+  <div class="banner">🔑 Página separada do dono do sistema (<code>/admin</code>). As chaves geradas aqui são digitadas uma única vez na tela de ativação do painel normal.</div>
   ${D.licencas.length?`<div class="grid g2">${D.licencas.map(l=>{
     const devs=D.dispositivos.filter(d=>d.licenca_id===l.id);
     const vencida=!l.vitalicia&&l.expira_em&&new Date(l.expira_em)<new Date();
@@ -917,9 +942,9 @@ function vLicencas(m){
   m.querySelectorAll("[data-lic-edit]").forEach(b=>b.onclick=()=>licencaModal(D.licencas.find(l=>l.id===b.dataset.licEdit)));
   m.querySelectorAll("[data-lic-copy]").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.licCopy);toast("Chave copiada ✔")}catch(e){toast(b.dataset.licCopy)}});
   m.querySelectorAll("[data-lic-revoke]").forEach(b=>b.onclick=async()=>{if(!confirm("Revogar esta licença? Os aparelhos param de entrar."))return;
-    await sb.from("licencas").update({ativa:false}).eq("id",b.dataset.licRevoke);toast("Licença revogada.");await refresh()});
-  m.querySelectorAll("[data-lic-react]").forEach(b=>b.onclick=async()=>{await sb.from("licencas").update({ativa:true}).eq("id",b.dataset.licReact);toast("Licença reativada ✔");await refresh()});
-  m.querySelectorAll("[data-dev-del]").forEach(b=>b.onclick=()=>confirmDel("Remover este aparelho da licença? Ele vai precisar ativar de novo.",async()=>{const{error}=await sb.from("licenca_dispositivos").delete().eq("id",b.dataset.devDel);if(error)throw error}));
+    await sbAdmin.from("licencas").update({ativa:false}).eq("id",b.dataset.licRevoke);toast("Licença revogada.");await adminRefresh()});
+  m.querySelectorAll("[data-lic-react]").forEach(b=>b.onclick=async()=>{await sbAdmin.from("licencas").update({ativa:true}).eq("id",b.dataset.licReact);toast("Licença reativada ✔");await adminRefresh()});
+  m.querySelectorAll("[data-dev-del]").forEach(b=>b.onclick=()=>confirmDelAdmin("Remover este aparelho da licença? Ele vai precisar ativar de novo.",async()=>{const{error}=await sbAdmin.from("licenca_dispositivos").delete().eq("id",b.dataset.devDel);if(error)throw error}));
 }
 function licencaModal(l){
   openModal(l?"Editar / renovar licença":"Gerar licença",`<div class="formGrid">
@@ -931,7 +956,7 @@ function licencaModal(l){
     const diasSel=fd.get("dias");const maxDisp=Math.max(1,numOrNull(fd.get("max_dispositivos"))||1);
     if(!l){
       const payload={chave:gerarChave(),dias:diasSel==="vitalicia"?null:Number(diasSel),vitalicia:diasSel==="vitalicia",max_dispositivos:maxDisp,ativa:true};
-      const{error}=await sb.from("licencas").insert(payload);if(error)throw error;
+      const{error}=await sbAdmin.from("licencas").insert(payload);if(error)throw error;
       toast("Licença gerada: "+payload.chave);
     }else{
       const payload={max_dispositivos:maxDisp};
@@ -942,13 +967,50 @@ function licencaModal(l){
         if(l.ativada_em)payload.expira_em=new Date(base.getTime()+Number(diasSel)*864e5).toISOString();
         else payload.dias=(l.dias||0)+Number(diasSel);
       }
-      const{error}=await sb.from("licencas").update(payload).eq("id",l.id);if(error)throw error;
+      const{error}=await sbAdmin.from("licencas").update(payload).eq("id",l.id);if(error)throw error;
       toast("Licença atualizada ✔");
     }
-    await refresh();
+    await adminRefresh();
   },l?"Salvar":"Gerar");
 }
-boot();
+
+/* ---------- ADMIN LICENÇAS (/admin, dono) ---------- */
+async function adminRefresh(){
+  const [lic,dev]=await Promise.all([
+    sbAdmin.from("licencas").select("*").order("created_at",{ascending:true}),
+    sbAdmin.from("licenca_dispositivos").select("*").order("created_at",{ascending:true})]);
+  if(lic.error)throw lic.error;
+  D.licencas=lic.data||[];D.dispositivos=dev.data||[];
+  vLicencas($("#adminMain"));window.scrollTo(0,0);
+}
+async function confirmDelAdmin(msg,fn){if(!confirm(msg))return;try{await fn();toast("Excluído.");await adminRefresh()}catch(e){toast(e.message,true)}}
+async function bootAdmin(){
+  document.title="Admin Licenças — Torneios Vôlei de Areia";
+  const {data}=await sbAdmin.auth.getSession();
+  if(data.session){adminUser=data.session.user;await enterAdmin()}
+  else $("#adminLoginScreen").classList.remove("hidden");
+}
+$("#adminLoginForm").addEventListener("submit",async e=>{
+  e.preventDefault();const btn=$("#adminLoginBtn");btn.disabled=true;btn.textContent="Entrando…";
+  const {data,error}=await sbAdmin.auth.signInWithPassword({email:$("#adminEmail").value.trim(),password:$("#adminPass").value});
+  btn.disabled=false;btn.textContent="Entrar no Admin Licenças";
+  if(error){$("#adminLoginErr").textContent="E-mail ou senha do dono incorretos.";$("#adminLoginErr").classList.remove("hidden");return}
+  adminUser=data.user;$("#adminLoginScreen").classList.add("hidden");await enterAdmin();
+});
+async function enterAdmin(){
+  $("#adminApp").classList.remove("hidden");
+  const m=$("#adminMain");
+  const {data:p,error}=await sbAdmin.from("profiles").select("*").eq("id",adminUser.id).maybeSingle();
+  if(error||!p||p.role!=="dono"){
+    m.innerHTML=`<div class="card" style="max-width:720px;margin:28px auto"><h2 style="color:var(--navy);text-transform:uppercase">Acesso negado</h2>
+    <p style="margin:12px 0">Esta página é só do <b>dono do sistema</b>. O usuário logado (${esc(adminUser.email||"")}) não está marcado como dono.</p>
+    <p class="mut">Para liberar: crie no Supabase (Authentication → Users) um usuário separado para o dono, rode o arquivo <code>migracao-admin-licencas.sql</code> trocando o e-mail de exemplo pelo e-mail desse usuário, e entre aqui com esse login e senha próprios.</p></div>`;
+    return;
+  }
+  try{await adminRefresh()}catch(e){m.innerHTML=`<div class="banner">⚠ Não foi possível carregar as licenças: ${esc(e.message||e)}</div>`}
+}
+$("#adminLogoutBtn").addEventListener("click",async()=>{await sbAdmin.auth.signOut();location.reload()});
+if(IS_ADMIN_ROUTE)bootAdmin();else boot();
 </script>
 </body>
 </html>
